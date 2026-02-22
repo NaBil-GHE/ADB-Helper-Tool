@@ -56,7 +56,8 @@ function Switch-UsbToTcpIp {
         if ($ans -eq 'y') {
             adb connect "${ip}:55555"
         }
-    } else {
+    }
+    else {
         Write-Host "  [!] Could not auto-detect IP. Enter it manually." -ForegroundColor DarkYellow
         $ip = Read-Host "  Device IP"
         adb connect "${ip}:55555"
@@ -68,7 +69,7 @@ function Switch-UsbToTcpIp {
 # ------------------------------------------------------------------
 function Connect-ByIp {
     Write-Host ""
-    $ip   = Read-Host "  Enter IP address"
+    $ip = Read-Host "  Enter IP address"
     $port = Read-Host "  Enter port  (press Enter for 5555)"
     if ([string]::IsNullOrWhiteSpace($port)) { $port = "5555" }
 
@@ -91,9 +92,9 @@ function Pair-WithQrCode {
     Write-Host ""
 
     # Build the QR payload
-    $svcName  = "adbwifi" + (-join ((48..57) | Get-Random -Count 6 | ForEach-Object { [char]$_ }))
+    $svcName = "adbwifi" + ( -join ((48..57) | Get-Random -Count 6 | ForEach-Object { [char]$_ }))
     $password = -join ((48..57) + (65..90) + (97..122) | Get-Random -Count 12 | ForEach-Object { [char]$_ })
-    $qrData   = "WIFI:T:ADB;S:${svcName};P:${password};;"
+    $qrData = "WIFI:T:ADB;S:${svcName};P:${password};;"
 
     Write-Host "  QR payload: $qrData" -ForegroundColor DarkGray
     Write-Host ""
@@ -123,7 +124,8 @@ qr.print_ascii(invert=True)
         Write-Host ""
         & $python.Source -c $pyScript $qrData
         Write-Host ""
-    } else {
+    }
+    else {
         Write-Host "  [!] Python not found — cannot render QR code in terminal." -ForegroundColor DarkYellow
         Write-Host "      Copy the payload above and paste it into any online QR generator." -ForegroundColor DarkYellow
         Write-Host ""
@@ -131,7 +133,7 @@ qr.print_ascii(invert=True)
 
     # After the phone scans the QR, it shows an IP + pairing port
     Write-Host "  After scanning, your phone will show an IP and a pairing port." -ForegroundColor Gray
-    $pairIp   = Read-Host "  Enter phone IP"
+    $pairIp = Read-Host "  Enter phone IP"
     $pairPort = Read-Host "  Enter pairing port"
 
     Write-Host "  [*] Pairing ..." -ForegroundColor Yellow
@@ -142,7 +144,8 @@ qr.print_ascii(invert=True)
         Write-Host "  Now go back to Wireless Debugging — note the connection port (different from pairing port)." -ForegroundColor Gray
         $connPort = Read-Host "  Enter connection port"
         adb connect "${pairIp}:${connPort}"
-    } else {
+    }
+    else {
         Write-Host "  [-] Pairing failed. Make sure the phone is on the same network and retry." -ForegroundColor Red
     }
 }
