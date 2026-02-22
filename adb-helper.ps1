@@ -6,6 +6,7 @@
 #    3) QR Code Pairing (Android 11+)
 #    4) List devices
 #    5) Disconnect all
+#    6) Mirror phone screen (scrcpy)
 # =============================================================
 
 function Show-Menu {
@@ -20,6 +21,7 @@ function Show-Menu {
     Write-Host "  [3]  Pair with QR Code  (Android 11+)" -ForegroundColor Green
     Write-Host "  [4]  List connected devices" -ForegroundColor Yellow
     Write-Host "  [5]  Disconnect all" -ForegroundColor Yellow
+    Write-Host "  [6]  Mirror phone screen  (scrcpy)" -ForegroundColor Magenta
     Write-Host "  [Q]  Quit" -ForegroundColor Red
     Write-Host ""
 }
@@ -245,6 +247,65 @@ function Disconnect-All {
 }
 
 # ------------------------------------------------------------------
+# 6) Mirror phone screen via scrcpy
+# ------------------------------------------------------------------
+function Mirror-Screen {
+    Write-Host ""
+
+    # Check if scrcpy is available
+    $scrcpy = Get-Command scrcpy -ErrorAction SilentlyContinue
+    if (-not $scrcpy) {
+        Write-Host "  [!] scrcpy not found in PATH." -ForegroundColor DarkYellow
+        Write-Host "      Download: https://github.com/Genymobile/scrcpy/releases" -ForegroundColor DarkGray
+        Write-Host ""
+        $dl = Read-Host "  Open download page in browser? (y/n)"
+        if ($dl -eq 'y') {
+            Start-Process "https://github.com/Genymobile/scrcpy/releases/latest"
+        }
+        return
+    }
+
+    # If multiple devices, let user pick one
+    $deviceLines = adb devices | Select-Object -Skip 1 | Where-Object { $_ -match '\S' -and $_ -notmatch 'List of' }
+    $devices = $deviceLines | ForEach-Object { ($_ -split '\s+')[0] }
+
+    $serial = ""
+    if ($devices.Count -gt 1) {
+        Write-Host "  Multiple devices found:" -ForegroundColor Yellow
+        for ($i = 0; $i -lt $devices.Count; $i++) {
+            Write-Host "    [$($i+1)]  $($devices[$i])" -ForegroundColor Cyan
+        }
+        $pick = Read-Host "  Choose device number"
+        $idx = [int]$pick - 1
+        if ($idx -ge 0 -and $idx -lt $devices.Count) {
+            $serial = $devices[$idx]
+        }
+    } elseif ($devices.Count -eq 1) {
+        $serial = $devices[0]
+        Write-Host "  [+] Device: $serial" -ForegroundColor Cyan
+    } else {
+        Write-Host "  [-] No device connected. Connect first via USB or Wi-Fi." -ForegroundColor Red
+        return
+    }
+
+    Write-Host ""
+    Write-Host "  Options (press Enter to skip each):" -ForegroundColor Gray
+    $res     = Read-Host "  Max resolution  (e.g. 1280, leave empty = full)"
+    $bitrate = Read-Host "  Bitrate         (e.g. 8M,   leave empty = default)"
+    $record  = Read-Host "  Record to file? (e.g. screen.mp4, leave empty = no)"
+    Write-Host ""
+
+    $args = @()
+    if ($serial)             { $args += "-s"; $args += $serial }
+    if ($res)                { $args += "--max-size"; $args += $res }
+    if ($bitrate)            { $args += "--video-bit-rate"; $args += $bitrate }
+    if ($record)             { $args += "--record"; $args += $record }
+
+    Write-Host "  [*] Launching scrcpy ..." -ForegroundColor Magenta
+    & scrcpy @args
+}
+
+# ------------------------------------------------------------------
 # Main loop
 # ------------------------------------------------------------------
 while ($true) {
@@ -257,6 +318,7 @@ while ($true) {
         '3' { Pair-WithQrCode }
         '4' { List-Devices }
         '5' { Disconnect-All }
+        '6' { Mirror-Screen }
         'Q' {
             Write-Host ""
             Write-Host "  Bye!" -ForegroundColor Cyan
