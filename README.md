@@ -1,5 +1,7 @@
 # ADB Helper Tool
 
+> Made by **NABIL GHENISSA**
+
 A portable Windows utility for managing Android devices wirelessly via ADB — no manual commands needed.
 
 ## Features
