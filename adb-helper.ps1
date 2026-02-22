@@ -148,7 +148,8 @@ qr.print_ascii(invert=True)
     }
 
     # ---- mDNS auto-discovery: wait for phone to advertise after QR scan ----
-    $discoverScript = @"
+    # Use single-quote here-string so PowerShell does NOT expand $variables inside Python code
+    $discoverScript = @'
 import sys, time, socket
 from zeroconf import Zeroconf, ServiceBrowser
 
@@ -171,13 +172,13 @@ zc = Zeroconf()
 ServiceBrowser(zc, service_type, Listener())
 for _ in range(150):          # 30 seconds max
     if result:
-        print(f"{result['ip']}:{result['port']}")
+        print(str(result['ip']) + ':' + str(result['port']))
         break
     time.sleep(0.2)
 zc.close()
 if not result:
     print("TIMEOUT")
-"@
+'@
 
     Write-Host "  [*] Waiting for phone to broadcast after QR scan ..." -ForegroundColor Yellow
     Write-Host "      (Scan the QR code now if you haven't already)" -ForegroundColor DarkGray
