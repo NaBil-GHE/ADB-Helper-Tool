@@ -9,6 +9,28 @@
 #    6) Mirror phone screen (scrcpy)
 # =============================================================
 
+# ------------------------------------------------------------------
+# Auto-resolve paths for adb and scrcpy from local folder
+# ------------------------------------------------------------------
+$ScriptDir = if ($PSScriptRoot) { $PSScriptRoot } `
+             else { Split-Path -Parent ([System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName) }
+
+# Find local scrcpy folder (supports any version name)
+$scrcpyDir  = Get-ChildItem -Path $ScriptDir -Directory -Filter "scrcpy*" |`
+              Sort-Object Name -Descending | Select-Object -First 1 -ExpandProperty FullName
+$scrcpyExe  = if ($scrcpyDir) { Join-Path $scrcpyDir "scrcpy.exe" } else { $null }
+$localAdb   = if ($scrcpyDir) { Join-Path $scrcpyDir "adb.exe"    } else { $null }
+
+# Add scrcpy folder to session PATH so adb.exe & scrcpy.exe are found automatically
+if ($scrcpyDir -and $env:PATH -notlike "*$scrcpyDir*") {
+    $env:PATH = $scrcpyDir + ";" + $env:PATH
+}
+
+# Use local adb if system adb not found
+if (-not (Get-Command adb -ErrorAction SilentlyContinue) -and $localAdb -and (Test-Path $localAdb)) {
+    Set-Alias -Name adb -Value $localAdb -Scope Global
+}
+
 function Show-Menu {
     Clear-Host
     Write-Host ""
@@ -252,16 +274,19 @@ function Disconnect-All {
 function Mirror-Screen {
     Write-Host ""
 
-    # Check if scrcpy is available
-    $scrcpy = Get-Command scrcpy -ErrorAction SilentlyContinue
-    if (-not $scrcpy) {
-        Write-Host "  [!] scrcpy not found in PATH." -ForegroundColor DarkYellow
+    # Resolve scrcpy executable: prefer local folder, fallback to PATH
+    $scrcpyBin = $null
+    if ($scrcpyExe -and (Test-Path $scrcpyExe)) {
+        $scrcpyBin = $scrcpyExe
+        Write-Host "  [+] Using local scrcpy: $scrcpyBin" -ForegroundColor DarkGray
+    } elseif (Get-Command scrcpy -ErrorAction SilentlyContinue) {
+        $scrcpyBin = (Get-Command scrcpy).Source
+    } else {
+        Write-Host "  [!] scrcpy not found." -ForegroundColor DarkYellow
         Write-Host "      Download: https://github.com/Genymobile/scrcpy/releases" -ForegroundColor DarkGray
         Write-Host ""
         $dl = Read-Host "  Open download page in browser? (y/n)"
-        if ($dl -eq 'y') {
-            Start-Process "https://github.com/Genymobile/scrcpy/releases/latest"
-        }
+        if ($dl -eq 'y') { Start-Process "https://github.com/Genymobile/scrcpy/releases/latest" }
         return
     }
 
@@ -304,7 +329,7 @@ function Mirror-Screen {
     if ($record) { $args += "--record"; $args += $record }
 
     Write-Host "  [*] Launching scrcpy ..." -ForegroundColor Magenta
-    & scrcpy @args
+    & $scrcpyBin @args
 }
 
 # ------------------------------------------------------------------
