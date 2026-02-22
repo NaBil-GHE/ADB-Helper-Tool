@@ -280,26 +280,28 @@ function Mirror-Screen {
         if ($idx -ge 0 -and $idx -lt $devices.Count) {
             $serial = $devices[$idx]
         }
-    } elseif ($devices.Count -eq 1) {
+    }
+    elseif ($devices.Count -eq 1) {
         $serial = $devices[0]
         Write-Host "  [+] Device: $serial" -ForegroundColor Cyan
-    } else {
+    }
+    else {
         Write-Host "  [-] No device connected. Connect first via USB or Wi-Fi." -ForegroundColor Red
         return
     }
 
     Write-Host ""
     Write-Host "  Options (press Enter to skip each):" -ForegroundColor Gray
-    $res     = Read-Host "  Max resolution  (e.g. 1280, leave empty = full)"
+    $res = Read-Host "  Max resolution  (e.g. 1280, leave empty = full)"
     $bitrate = Read-Host "  Bitrate         (e.g. 8M,   leave empty = default)"
-    $record  = Read-Host "  Record to file? (e.g. screen.mp4, leave empty = no)"
+    $record = Read-Host "  Record to file? (e.g. screen.mp4, leave empty = no)"
     Write-Host ""
 
     $args = @()
-    if ($serial)             { $args += "-s"; $args += $serial }
-    if ($res)                { $args += "--max-size"; $args += $res }
-    if ($bitrate)            { $args += "--video-bit-rate"; $args += $bitrate }
-    if ($record)             { $args += "--record"; $args += $record }
+    if ($serial) { $args += "-s"; $args += $serial }
+    if ($res) { $args += "--max-size"; $args += $res }
+    if ($bitrate) { $args += "--video-bit-rate"; $args += $bitrate }
+    if ($record) { $args += "--record"; $args += $record }
 
     Write-Host "  [*] Launching scrcpy ..." -ForegroundColor Magenta
     & scrcpy @args
