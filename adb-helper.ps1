@@ -113,16 +113,20 @@ function Pair-WithQrCode {
 
         # Print ASCII QR code to terminal
         $pyScript = @"
-import qrcode, sys
+import qrcode, sys, io
+sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 data = sys.argv[1]
 qr = qrcode.QRCode(border=2)
 qr.add_data(data)
 qr.make(fit=True)
 qr.print_ascii(invert=True)
 "@
+        # Force UTF-8 output so block characters render correctly on Windows
+        $env:PYTHONIOENCODING = "utf-8"
+        [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
         Write-Host "  Scan this QR code with your phone:" -ForegroundColor Cyan
         Write-Host ""
-        & $python.Source -c $pyScript $qrData
+        & $python.Source -X utf8 -c $pyScript $qrData
         Write-Host ""
     }
     else {
