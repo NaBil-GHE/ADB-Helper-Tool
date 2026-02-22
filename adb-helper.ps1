@@ -188,10 +188,11 @@ if not result:
 
     if ($pairResult -eq "TIMEOUT" -or [string]::IsNullOrWhiteSpace($pairResult)) {
         Write-Host "  [-] Auto-discovery timed out. Enter manually:" -ForegroundColor DarkYellow
-        $pairIp   = Read-Host "  Phone IP"
+        $pairIp = Read-Host "  Phone IP"
         $pairPort = Read-Host "  Pairing port"
         $pairResult = "${pairIp}:${pairPort}"
-    } else {
+    }
+    else {
         Write-Host "  [+] Found device: $pairResult" -ForegroundColor Green
         $pairIp = $pairResult.Split(':')[0]
     }
@@ -209,7 +210,8 @@ if not result:
             Write-Host "  [!] Could not auto-detect connection port." -ForegroundColor DarkYellow
             $connPort = Read-Host "  Enter connection port shown in Wireless Debugging"
             $connResult = "${pairIp}:${connPort}"
-        } else {
+        }
+        else {
             Write-Host "  [+] Connection endpoint: $connResult" -ForegroundColor Green
         }
 
