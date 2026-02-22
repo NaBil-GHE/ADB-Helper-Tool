@@ -13,13 +13,13 @@
 # Auto-resolve paths for adb and scrcpy from local folder
 # ------------------------------------------------------------------
 $ScriptDir = if ($PSScriptRoot) { $PSScriptRoot } `
-             else { Split-Path -Parent ([System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName) }
+    else { Split-Path -Parent ([System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName) }
 
 # Find local scrcpy folder (supports any version name)
-$scrcpyDir  = Get-ChildItem -Path $ScriptDir -Directory -Filter "scrcpy*" |`
-              Sort-Object Name -Descending | Select-Object -First 1 -ExpandProperty FullName
-$scrcpyExe  = if ($scrcpyDir) { Join-Path $scrcpyDir "scrcpy.exe" } else { $null }
-$localAdb   = if ($scrcpyDir) { Join-Path $scrcpyDir "adb.exe"    } else { $null }
+$scrcpyDir = Get-ChildItem -Path $ScriptDir -Directory -Filter "scrcpy*" |`
+    Sort-Object Name -Descending | Select-Object -First 1 -ExpandProperty FullName
+$scrcpyExe = if ($scrcpyDir) { Join-Path $scrcpyDir "scrcpy.exe" } else { $null }
+$localAdb = if ($scrcpyDir) { Join-Path $scrcpyDir "adb.exe" } else { $null }
 
 # Add scrcpy folder to session PATH so adb.exe & scrcpy.exe are found automatically
 if ($scrcpyDir -and $env:PATH -notlike "*$scrcpyDir*") {
@@ -279,9 +279,11 @@ function Mirror-Screen {
     if ($scrcpyExe -and (Test-Path $scrcpyExe)) {
         $scrcpyBin = $scrcpyExe
         Write-Host "  [+] Using local scrcpy: $scrcpyBin" -ForegroundColor DarkGray
-    } elseif (Get-Command scrcpy -ErrorAction SilentlyContinue) {
+    }
+    elseif (Get-Command scrcpy -ErrorAction SilentlyContinue) {
         $scrcpyBin = (Get-Command scrcpy).Source
-    } else {
+    }
+    else {
         Write-Host "  [!] scrcpy not found." -ForegroundColor DarkYellow
         Write-Host "      Download: https://github.com/Genymobile/scrcpy/releases" -ForegroundColor DarkGray
         Write-Host ""
@@ -290,24 +292,26 @@ function Mirror-Screen {
         return
     }
 
-    # If multiple devices, let user pick one
+    # Get devices and filter out mDNS/TLS service names (keep only IP:port and USB serials)
     $deviceLines = adb devices | Select-Object -Skip 1 | Where-Object { $_ -match '\S' -and $_ -notmatch 'List of' }
-    $devices = $deviceLines | ForEach-Object { ($_ -split '\s+')[0] }
+    $devices = $deviceLines |
+    ForEach-Object { ($_ -split '\s+')[0] } |
+    Where-Object { $_ -notmatch '_adb-tls' -and $_ -notmatch '^\s*$' } |
+    Select-Object -Unique
 
     $serial = ""
-    if ($devices.Count -gt 1) {
+    if (@($devices).Count -gt 1) {
         Write-Host "  Multiple devices found:" -ForegroundColor Yellow
-        for ($i = 0; $i -lt $devices.Count; $i++) {
-            Write-Host "    [$($i+1)]  $($devices[$i])" -ForegroundColor Cyan
+        $devArr = @($devices)
+        for ($i = 0; $i -lt $devArr.Count; $i++) {
+            Write-Host "    [$($i+1)]  $($devArr[$i])" -ForegroundColor Cyan
         }
         $pick = Read-Host "  Choose device number"
         $idx = [int]$pick - 1
-        if ($idx -ge 0 -and $idx -lt $devices.Count) {
-            $serial = $devices[$idx]
-        }
+        if ($idx -ge 0 -and $idx -lt $devArr.Count) { $serial = $devArr[$idx] }
     }
-    elseif ($devices.Count -eq 1) {
-        $serial = $devices[0]
+    elseif (@($devices).Count -eq 1) {
+        $serial = @($devices)[0]
         Write-Host "  [+] Device: $serial" -ForegroundColor Cyan
     }
     else {
@@ -316,18 +320,37 @@ function Mirror-Screen {
     }
 
     Write-Host ""
-    Write-Host "  Options (press Enter to skip each):" -ForegroundColor Gray
-    $res = Read-Host "  Max resolution  (e.g. 1280, leave empty = full)"
-    $bitrate = Read-Host "  Bitrate         (e.g. 8M,   leave empty = default)"
-    $record = Read-Host "  Record to file? (e.g. screen.mp4, leave empty = no)"
+    Write-Host "  Launch options:" -ForegroundColor Gray
+    Write-Host "  [1]  Quick launch  (full quality, wireless)" -ForegroundColor Cyan
+    Write-Host "  [2]  Performance   (1280p, 4M bitrate — good for Wi-Fi)" -ForegroundColor Cyan
+    Write-Host "  [3]  Record screen (saves to screen.mp4)" -ForegroundColor Cyan
+    Write-Host "  [4]  Custom        (choose resolution / bitrate / record)" -ForegroundColor Cyan
     Write-Host ""
+    $mode = Read-Host "  Choose mode"
 
     $args = @()
     if ($serial) { $args += "-s"; $args += $serial }
-    if ($res) { $args += "--max-size"; $args += $res }
-    if ($bitrate) { $args += "--video-bit-rate"; $args += $bitrate }
-    if ($record) { $args += "--record"; $args += $record }
 
+    switch ($mode.Trim()) {
+        '1' { }   # no extra args — full quality
+        '2' { $args += "--max-size"; $args += "1280"; $args += "--video-bit-rate"; $args += "4M" }
+        '3' {
+            $fname = "screen_$(Get-Date -Format 'yyyyMMdd_HHmmss').mp4"
+            $args += "--record"; $args += $fname
+            Write-Host "  [+] Recording to: $fname" -ForegroundColor DarkGray
+        }
+        '4' {
+            $res = Read-Host "  Max resolution  (e.g. 1280, Enter = full)"
+            $bitrate = Read-Host "  Bitrate         (e.g. 8M,   Enter = default)"
+            $record = Read-Host "  Record to file? (e.g. screen.mp4, Enter = no)"
+            if ($res) { $args += "--max-size"; $args += $res }
+            if ($bitrate) { $args += "--video-bit-rate"; $args += $bitrate }
+            if ($record) { $args += "--record"; $args += $record }
+        }
+        default { Write-Host "  [!] Invalid mode, launching with defaults." -ForegroundColor DarkYellow }
+    }
+
+    Write-Host ""
     Write-Host "  [*] Launching scrcpy ..." -ForegroundColor Magenta
     & $scrcpyBin @args
 }
