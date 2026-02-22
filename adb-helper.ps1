@@ -135,22 +135,89 @@ qr.print_ascii(invert=True)
         Write-Host ""
     }
 
-    # After the phone scans the QR, it shows an IP + pairing port
-    Write-Host "  After scanning, your phone will show an IP and a pairing port." -ForegroundColor Gray
-    $pairIp = Read-Host "  Enter phone IP"
-    $pairPort = Read-Host "  Enter pairing port"
+    if (-not $python) {
+        Write-Host "  [-] Python required for auto-discovery. Aborting." -ForegroundColor Red
+        return
+    }
 
-    Write-Host "  [*] Pairing ..." -ForegroundColor Yellow
-    adb pair "${pairIp}:${pairPort}" $password
+    # Install zeroconf if needed
+    $chk = & $python.Source -c "import zeroconf" 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "  [*] Installing 'zeroconf' library ..." -ForegroundColor Yellow
+        & $python.Source -m pip install zeroconf --quiet
+    }
+
+    # ---- mDNS auto-discovery: wait for phone to advertise after QR scan ----
+    $discoverScript = @"
+import sys, time, socket
+from zeroconf import Zeroconf, ServiceBrowser
+
+target_name = sys.argv[1]
+service_type = sys.argv[2]   # _adb-tls-pairing._tcp.local. or _adb-tls-connect._tcp.local.
+result = {}
+
+class Listener:
+    def add_service(self, zc, svc_type, name):
+        info = zc.get_service_info(svc_type, name)
+        if info and (target_name == '*' or target_name in name):
+            addr = socket.inet_ntoa(info.addresses[0]) if info.addresses else None
+            if addr:
+                result['ip']   = addr
+                result['port'] = info.port
+    def remove_service(self, *a): pass
+    def update_service(self, *a): pass
+
+zc = Zeroconf()
+ServiceBrowser(zc, service_type, Listener())
+for _ in range(150):          # 30 seconds max
+    if result:
+        print(f"{result['ip']}:{result['port']}")
+        break
+    time.sleep(0.2)
+zc.close()
+if not result:
+    print("TIMEOUT")
+"@
+
+    Write-Host "  [*] Waiting for phone to broadcast after QR scan ..." -ForegroundColor Yellow
+    Write-Host "      (Scan the QR code now if you haven't already)" -ForegroundColor DarkGray
+    Write-Host ""
+
+    $env:PYTHONIOENCODING = "utf-8"
+    $pairResult = & $python.Source -X utf8 -c $discoverScript $svcName "_adb-tls-pairing._tcp.local."
+
+    if ($pairResult -eq "TIMEOUT" -or [string]::IsNullOrWhiteSpace($pairResult)) {
+        Write-Host "  [-] Auto-discovery timed out. Enter manually:" -ForegroundColor DarkYellow
+        $pairIp   = Read-Host "  Phone IP"
+        $pairPort = Read-Host "  Pairing port"
+        $pairResult = "${pairIp}:${pairPort}"
+    } else {
+        Write-Host "  [+] Found device: $pairResult" -ForegroundColor Green
+        $pairIp = $pairResult.Split(':')[0]
+    }
+
+    Write-Host "  [*] Pairing with $pairResult ..." -ForegroundColor Yellow
+    adb pair $pairResult $password
 
     if ($LASTEXITCODE -eq 0) {
-        Write-Host "  [+] Paired successfully!" -ForegroundColor Green
-        Write-Host "  Now go back to Wireless Debugging — note the connection port (different from pairing port)." -ForegroundColor Gray
-        $connPort = Read-Host "  Enter connection port"
-        adb connect "${pairIp}:${connPort}"
+        Write-Host "  [+] Paired! Waiting for connection port ..." -ForegroundColor Green
+        Start-Sleep -Seconds 1
+
+        $connResult = & $python.Source -X utf8 -c $discoverScript "*" "_adb-tls-connect._tcp.local."
+
+        if ($connResult -eq "TIMEOUT" -or [string]::IsNullOrWhiteSpace($connResult)) {
+            Write-Host "  [!] Could not auto-detect connection port." -ForegroundColor DarkYellow
+            $connPort = Read-Host "  Enter connection port shown in Wireless Debugging"
+            $connResult = "${pairIp}:${connPort}"
+        } else {
+            Write-Host "  [+] Connection endpoint: $connResult" -ForegroundColor Green
+        }
+
+        Write-Host "  [*] Connecting to $connResult ..." -ForegroundColor Yellow
+        adb connect $connResult
     }
     else {
-        Write-Host "  [-] Pairing failed. Make sure the phone is on the same network and retry." -ForegroundColor Red
+        Write-Host "  [-] Pairing failed. Make sure phone is on the same Wi-Fi network." -ForegroundColor Red
     }
 }
 
