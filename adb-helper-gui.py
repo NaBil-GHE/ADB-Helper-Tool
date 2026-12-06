@@ -4,6 +4,8 @@ ADB Helper Tool — Native Desktop GUI (CustomTkinter)
 Cross-platform hardware-bench desktop application for Windows, Linux, and macOS.
 """
 
+import base64
+import io
 import json
 import os
 import platform
@@ -447,6 +449,15 @@ class AdbHelperApp(ctk.CTk):
         )
         self.qr_display.grid(row=0, column=0, padx=16, pady=16)
 
+        self.qr_canvas = tk.Canvas(
+            self.qr_well,
+            width=228,
+            height=228,
+            bg="#FFFFFF",
+            highlightthickness=1,
+            highlightbackground=COLORS["border"],
+        )
+
         self.qr_msg_label = ctk.CTkLabel(qr_plate, text="", text_color=COLORS["ink_secondary"], font=(UI_FONT, 12.5), wraplength=380, justify="left", anchor="w")
         self.qr_msg_label.grid(row=3, column=0, sticky="ew", padx=18, pady=(8, 4))
 
@@ -620,12 +631,24 @@ class AdbHelperApp(ctk.CTk):
         )
         self.btn_shot.pack(side="right")
 
-        self.shot_well = ctk.CTkLabel(
-            shot_plate, text="Captures a PNG directly to the tool folder.",
-            fg_color=COLORS["well"], corner_radius=6, height=145,
-            text_color=COLORS["ink_secondary"], font=(UI_FONT, 12),
+        self.shot_well = ctk.CTkFrame(
+            shot_plate,
+            fg_color=COLORS["well"],
+            corner_radius=6,
+            height=155,
+            border_width=1,
+            border_color=COLORS["border_strong"],
         )
         self.shot_well.pack(fill="both", expand=True, padx=16, pady=(0, 14))
+        self.shot_well.pack_propagate(False)
+        self.shot_label = tk.Label(
+            self.shot_well,
+            text="Captures a PNG directly to the tool folder.",
+            bg=COLORS["well"],
+            fg=COLORS["ink_secondary"],
+            font=(UI_FONT, 10),
+        )
+        self.shot_label.pack(expand=True, fill="both", padx=6, pady=6)
 
         # APK Installer
         apk_plate = self._plate(tab)
@@ -916,14 +939,28 @@ class AdbHelperApp(ctk.CTk):
 
         try:
             import qrcode
-            qr = qrcode.QRCode(border=2, box_size=8)
+            qr = qrcode.QRCode(border=2, box_size=1)
             qr.add_data(payload)
             qr.make(fit=True)
-            pil_img = qr.make_image(fill_color="#1A1C1E", back_color="#FFFFFF").convert("RGB")
-            self.qr_img_ref = ctk.CTkImage(light_image=pil_img, dark_image=pil_img, size=(220, 220))
-            self.qr_display.configure(image=self.qr_img_ref, text="")
+            matrix = qr.get_matrix()
+            size = 228
+            n = len(matrix)
+            cell = size / n
+            self.qr_canvas.delete("all")
+            for r_idx, row in enumerate(matrix):
+                y0 = r_idx * cell
+                y1 = (r_idx + 1) * cell
+                for c_idx, val in enumerate(row):
+                    if val:
+                        x0 = c_idx * cell
+                        x1 = (c_idx + 1) * cell
+                        self.qr_canvas.create_rectangle(x0, y0, x1, y1, fill="#1A1C1E", outline="")
+            self.qr_display.grid_remove()
+            self.qr_canvas.grid(row=0, column=0, padx=16, pady=16)
         except Exception as exc:
-            self.qr_display.configure(image=None, text=f"QR render error: {exc}\nPayload: {payload}")
+            self.qr_canvas.grid_remove()
+            self.qr_display.grid(row=0, column=0, padx=16, pady=16)
+            self.qr_display.configure(text=f"QR render error: {exc}\nPayload: {payload}")
 
         self.qr_pill.configure(text="Listening on Wi-Fi", fg_color=COLORS["cobalt_tint"], text_color=COLORS["cobalt"])
         self.qr_msg_label.configure(text="Scan the QR code with your phone...")
@@ -1073,11 +1110,19 @@ class AdbHelperApp(ctk.CTk):
                 if p_code == 0 and local.exists():
                     def show_img():
                         self.btn_shot.configure(state="normal", text="Capture screenshot")
-                        if Image is not None:
-                            im = Image.open(local)
-                            im.thumbnail((260, 145))
-                            self.shot_img_ref = ctk.CTkImage(light_image=im, dark_image=im, size=im.size)
-                            self.shot_well.configure(image=self.shot_img_ref, text="")
+                        try:
+                            if Image is not None:
+                                im = Image.open(local)
+                                im.thumbnail((260, 140))
+                                buf = io.BytesIO()
+                                im.save(buf, format="PNG")
+                                b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+                                self.shot_img_ref = tk.PhotoImage(data=b64)
+                            else:
+                                self.shot_img_ref = tk.PhotoImage(file=str(local)).subsample(5, 5)
+                            self.shot_label.configure(image=self.shot_img_ref, text="")
+                        except Exception:
+                            self.shot_label.configure(image="", text=f"Saved: {fname}")
                         self.show_banner(f"Saved {fname}", "ok")
                     self.after(0, show_img)
                     return
