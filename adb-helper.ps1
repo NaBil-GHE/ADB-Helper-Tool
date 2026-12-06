@@ -31,12 +31,35 @@ if (-not (Get-Command adb -ErrorAction SilentlyContinue) -and $localAdb -and (Te
     Set-Alias -Name adb -Value $localAdb -Scope Global
 }
 
+function Get-ReadyDeviceCount {
+    if (-not (Get-Command adb -ErrorAction SilentlyContinue)) { return $null }
+    $lines = adb devices 2>$null | Select-Object -Skip 1 | Where-Object { $_ -match '^\S+\s+device\s*$' -and $_ -notmatch '_adb-tls' }
+    return @($lines).Count
+}
+
 function Show-Menu {
     Clear-Host
+    $hasAdb = [bool](Get-Command adb -ErrorAction SilentlyContinue)
+    $hasScrcpy = ($scrcpyExe -and (Test-Path $scrcpyExe)) -or [bool](Get-Command scrcpy -ErrorAction SilentlyContinue)
+    $devCount = Get-ReadyDeviceCount
+
+    $adbText = if ($hasAdb) { "OK" } else { "MISSING" }
+    $adbColor = if ($hasAdb) { "Green" } else { "Red" }
+    $scrcpyText = if ($hasScrcpy) { "OK" } else { "MISSING" }
+    $scrcpyColor = if ($hasScrcpy) { "Green" } else { "DarkYellow" }
+    $devText = if ($null -eq $devCount) { "N/A" } else { "$devCount" }
+    $devColor = if ($devCount -gt 0) { "Cyan" } else { "DarkGray" }
+
     Write-Host ""
     Write-Host "  ╔══════════════════════════════════╗" -ForegroundColor Cyan
     Write-Host "  ║        ADB Helper Tool           ║" -ForegroundColor Cyan
     Write-Host "  ╚══════════════════════════════════╝" -ForegroundColor Cyan
+    Write-Host "  ADB: " -NoNewline -ForegroundColor DarkGray
+    Write-Host $adbText -NoNewline -ForegroundColor $adbColor
+    Write-Host "  |  scrcpy: " -NoNewline -ForegroundColor DarkGray
+    Write-Host $scrcpyText -NoNewline -ForegroundColor $scrcpyColor
+    Write-Host "  |  Devices: " -NoNewline -ForegroundColor DarkGray
+    Write-Host $devText -ForegroundColor $devColor
     Write-Host ""
     Write-Host "  [1]  USB  ->  TCP/IP  (port 55555)" -ForegroundColor Green
     Write-Host "  [2]  Connect by IP : Port" -ForegroundColor Green
