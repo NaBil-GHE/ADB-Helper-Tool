@@ -752,9 +752,61 @@ class AdbHelperApp(ctk.CTk):
         self.pkg_list_frame.pack(fill="x", padx=12, pady=(0, 12))
         ctk.CTkLabel(self.pkg_list_frame, text='Click "List apps" to inspect installed third-party packages.', text_color=COLORS["ink_muted"], font=(UI_FONT, 12.5)).pack(anchor="w", padx=6, pady=6)
 
+        # Quick Remote & Send to Phone
+        rem_plate = self._plate(tab)
+        rem_plate.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(0, 12))
+        rh = ctk.CTkFrame(rem_plate, fg_color="transparent")
+        rh.pack(fill="x", padx=16, pady=(14, 8))
+        ctk.CTkLabel(rh, text="Quick remote & send to phone", text_color=COLORS["ink"], font=(UI_FONT, 15, "bold")).pack(side="left")
+        ctk.CTkButton(
+            rh, text="Open ADB shell", width=118, height=28, corner_radius=6,
+            fg_color=COLORS["ink"], hover_color="#2D3138",
+            text_color=COLORS["white"], font=(UI_FONT, 12, "bold"),
+            command=self._open_adb_shell,
+        ).pack(side="right")
+
+        url_row = ctk.CTkFrame(rem_plate, fg_color="transparent")
+        url_row.pack(fill="x", padx=16, pady=(0, 8))
+        self.entry_url = ctk.CTkEntry(url_row, placeholder_text="https://example.com — open link on phone browser", height=32, fg_color=COLORS["white"], text_color=COLORS["ink"])
+        self.entry_url.pack(side="left", fill="x", expand=True, padx=(0, 8))
+        ctk.CTkButton(
+            url_row, text="Open URL", width=96, height=32, corner_radius=6,
+            fg_color=COLORS["cobalt"], hover_color=COLORS["cobalt_hover"],
+            text_color=COLORS["white"], font=(UI_FONT, 12.5, "bold"),
+            command=self._open_url_on_phone,
+        ).pack(side="right")
+
+        txt_row = ctk.CTkFrame(rem_plate, fg_color="transparent")
+        txt_row.pack(fill="x", padx=16, pady=(0, 10))
+        self.entry_text_input = ctk.CTkEntry(txt_row, placeholder_text="Type or paste text directly into focused phone field...", height=32, fg_color=COLORS["white"], text_color=COLORS["ink"])
+        self.entry_text_input.pack(side="left", fill="x", expand=True, padx=(0, 8))
+        ctk.CTkButton(
+            txt_row, text="Type text", width=96, height=32, corner_radius=6,
+            fg_color=COLORS["chassis"], hover_color=COLORS["well"], border_width=1, border_color=COLORS["border_strong"],
+            text_color=COLORS["ink"], font=(UI_FONT, 12.5, "bold"),
+            command=self._send_text_to_phone,
+        ).pack(side="right")
+
+        key_row = ctk.CTkFrame(rem_plate, fg_color="transparent")
+        key_row.pack(fill="x", padx=16, pady=(0, 14))
+        for label, keycode in [
+            ("Back", "4"),
+            ("Home", "3"),
+            ("Recents", "187"),
+            ("Vol -", "25"),
+            ("Vol +", "24"),
+            ("Power", "26"),
+        ]:
+            ctk.CTkButton(
+                key_row, text=label, width=76, height=30, corner_radius=6,
+                fg_color=COLORS["chassis"], hover_color=COLORS["well"], border_width=1, border_color=COLORS["border_strong"],
+                text_color=COLORS["ink"], font=(UI_FONT, 12, "bold"),
+                command=lambda kc=keycode, lb=label: self._send_keyevent(kc, lb),
+            ).pack(side="left", padx=(0, 6))
+
         # Power & ADB Server
         pwr_plate = self._plate(tab)
-        pwr_plate.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(0, 8))
+        pwr_plate.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(0, 8))
         pr = ctk.CTkFrame(pwr_plate, fg_color="transparent")
         pr.pack(fill="x", padx=16, pady=14)
         ctk.CTkLabel(pr, text="Power & ADB server", text_color=COLORS["ink"], font=(UI_FONT, 15, "bold")).pack(side="left")
@@ -1297,6 +1349,86 @@ class AdbHelperApp(ctk.CTk):
             code, out, err = run_adb(["start-server"], timeout=12)
             self.after(0, lambda: (self.show_banner(out or err or "ADB server restarted.", "ok" if code == 0 else "err"), self.refresh_status()))
         threading.Thread(target=worker, daemon=True).start()
+
+    # --------------------------------------------------------------
+    # Quick Remote & Send to Phone
+    # --------------------------------------------------------------
+    def _open_url_on_phone(self):
+        if not self.selected_serial:
+            self.show_banner("Select a connected device first.", "err")
+            return
+        url = self.entry_url.get().strip()
+        if not url:
+            self.show_banner("Enter a URL to open on the phone.", "err")
+            return
+        if not re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", url):
+            url = "https://" + url
+        serial = self.selected_serial
+        def worker():
+            code, out, err = run_adb(["-s", serial, "shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", url], timeout=10)
+            self.after(0, lambda: self.show_banner(f"Opened {url}" if code == 0 else (err or out or "Failed to open URL."), "ok" if code == 0 else "err"))
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _send_text_to_phone(self):
+        if not self.selected_serial:
+            self.show_banner("Select a connected device first.", "err")
+            return
+        raw = self.entry_text_input.get()
+        if not raw:
+            self.show_banner("Enter text to send to the phone.", "err")
+            return
+        # Escape characters for Android `input text`
+        escaped = raw.replace("\\", "\\\\").replace(" ", "%s")
+        for ch in ('"', "'", "(", ")", "<", ">", "|", ";", "&", "*", "~", "$", "`"):
+            escaped = escaped.replace(ch, f"\\{ch}")
+        serial = self.selected_serial
+        def worker():
+            code, out, err = run_adb(["-s", serial, "shell", "input", "text", escaped], timeout=10)
+            self.after(0, lambda: self.show_banner("Sent text to phone." if code == 0 else (err or out or "Failed to send text."), "ok" if code == 0 else "err"))
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _send_keyevent(self, keycode, label):
+        if not self.selected_serial:
+            self.show_banner("Select a connected device first.", "err")
+            return
+        serial = self.selected_serial
+        def worker():
+            code, out, err = run_adb(["-s", serial, "shell", "input", "keyevent", keycode], timeout=8)
+            self.after(0, lambda: self.show_banner(f"Sent {label} key." if code == 0 else (err or out or f"Failed to send {label}."), "ok" if code == 0 else "err"))
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _open_adb_shell(self):
+        if not ADB_BIN:
+            self.show_banner("ADB executable not found.", "err")
+            return
+        if not self.selected_serial:
+            self.show_banner("Select a connected device first.", "err")
+            return
+        serial = self.selected_serial
+        try:
+            if IS_WINDOWS:
+                subprocess.Popen(["cmd", "/k", ADB_BIN, "-s", serial, "shell"], creationflags=subprocess.CREATE_NEW_CONSOLE)
+            elif platform.system() == "Darwin":
+                subprocess.Popen(["osascript", "-e", f'tell application "Terminal" to do script "{ADB_BIN} -s {serial} shell"'])
+            else:
+                for term_cmd in [
+                    ["x-terminal-emulator", "-e", ADB_BIN, "-s", serial, "shell"],
+                    ["gnome-terminal", "--", ADB_BIN, "-s", serial, "shell"],
+                    ["konsole", "-e", ADB_BIN, "-s", serial, "shell"],
+                    ["xfce4-terminal", "-e", f"{ADB_BIN} -s {serial} shell"],
+                    ["alacritty", "-e", ADB_BIN, "-s", serial, "shell"],
+                    ["kitty", ADB_BIN, "-s", serial, "shell"],
+                    ["xterm", "-e", ADB_BIN, "-s", serial, "shell"],
+                ]:
+                    if shutil.which(term_cmd[0]):
+                        subprocess.Popen(term_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                        self.show_banner(f"Opened ADB shell for {serial}.", "ok")
+                        return
+                self.show_banner("No terminal emulator found on this system.", "err")
+                return
+            self.show_banner(f"Opened ADB shell for {serial}.", "ok")
+        except Exception as exc:
+            self.show_banner(str(exc), "err")
 
     # --------------------------------------------------------------
     # Live Logcat Stream
