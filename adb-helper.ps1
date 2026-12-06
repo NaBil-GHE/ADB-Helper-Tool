@@ -7,6 +7,7 @@
 #    4) List devices
 #    5) Disconnect all
 #    6) Mirror phone screen (scrcpy)
+#    7) Device tools (info, screenshot, APK, reboot, ADB server)
 # =============================================================
 
 # ------------------------------------------------------------------
@@ -105,6 +106,7 @@ function Show-Menu {
     Write-Host "  [4]  List connected devices" -ForegroundColor Yellow
     Write-Host "  [5]  Disconnect all" -ForegroundColor Yellow
     Write-Host "  [6]  Mirror phone screen  (scrcpy)" -ForegroundColor Magenta
+    Write-Host "  [7]  Device tools  (info, screenshot, APK, reboot)" -ForegroundColor Cyan
     Write-Host "  [Q]  Quit" -ForegroundColor Red
     Write-Host ""
 }
@@ -419,46 +421,8 @@ function Mirror-Screen {
         return
     }
 
-    # Get ready devices (state = device) and warn about unauthorized/offline ones
-    $deviceLines = adb devices 2>$null | Select-Object -Skip 1 | Where-Object { $_ -match '\S' -and $_ -notmatch 'List of' }
-    $unauthorized = @($deviceLines | Where-Object { $_ -match '\sunauthorized\s*$' })
-    $offline = @($deviceLines | Where-Object { $_ -match '\soffline\s*$' })
-
-    if ($unauthorized.Count -gt 0) {
-        Write-Host "  [!] Unauthorized device detected — accept the USB Debugging prompt on your phone." -ForegroundColor DarkYellow
-    }
-    if ($offline.Count -gt 0) {
-        Write-Host "  [!] Offline device detected — try reconnecting it." -ForegroundColor DarkYellow
-    }
-
-    $devices = @($deviceLines |
-        Where-Object { $_ -match '^\S+\s+device\s*$' } |
-        ForEach-Object { ($_ -split '\s+')[0] } |
-        Where-Object { $_ -notmatch '_adb-tls' -and $_ -notmatch '^\s*$' } |
-        Select-Object -Unique)
-
-    $serial = ""
-    if ($devices.Count -gt 1) {
-        Write-Host "  Multiple devices found:" -ForegroundColor Yellow
-        for ($i = 0; $i -lt $devices.Count; $i++) {
-            Write-Host "    [$($i+1)]  $($devices[$i])" -ForegroundColor Cyan
-        }
-        $pick = (Read-Host "  Choose device number").Trim()
-        $pickNum = 0
-        if (-not [int]::TryParse($pick, [ref]$pickNum) -or $pickNum -lt 1 -or $pickNum -gt $devices.Count) {
-            Write-Host "  [-] Invalid device selection." -ForegroundColor Red
-            return
-        }
-        $serial = $devices[$pickNum - 1]
-    }
-    elseif ($devices.Count -eq 1) {
-        $serial = $devices[0]
-        Write-Host "  [+] Device: $serial" -ForegroundColor Cyan
-    }
-    else {
-        Write-Host "  [-] No ready device connected. Connect first via USB or Wi-Fi." -ForegroundColor Red
-        return
-    }
+    $serial = Select-ReadyDevice
+    if (-not $serial) { return }
 
     Write-Host ""
     Write-Host "  Launch options:" -ForegroundColor Gray
@@ -512,6 +476,152 @@ function Mirror-Screen {
 }
 
 # ------------------------------------------------------------------
+# Helper: Select a ready ADB device (shared by Device Tools)
+# ------------------------------------------------------------------
+function Select-ReadyDevice {
+    $deviceLines = adb devices 2>$null | Select-Object -Skip 1 | Where-Object { $_ -match '\S' -and $_ -notmatch 'List of' }
+    $unauthorized = @($deviceLines | Where-Object { $_ -match '\sunauthorized\s*$' })
+    $offline = @($deviceLines | Where-Object { $_ -match '\soffline\s*$' })
+
+    if ($unauthorized.Count -gt 0) {
+        Write-Host "  [!] Unauthorized device detected — accept the USB Debugging prompt on your phone." -ForegroundColor DarkYellow
+    }
+    if ($offline.Count -gt 0) {
+        Write-Host "  [!] Offline device detected — try reconnecting it." -ForegroundColor DarkYellow
+    }
+
+    $devices = @($deviceLines |
+        Where-Object { $_ -match '^\S+\s+device\s*$' } |
+        ForEach-Object { ($_ -split '\s+')[0] } |
+        Where-Object { $_ -notmatch '_adb-tls' -and $_ -notmatch '^\s*$' } |
+        Select-Object -Unique)
+
+    if ($devices.Count -gt 1) {
+        Write-Host "  Multiple devices found:" -ForegroundColor Yellow
+        for ($i = 0; $i -lt $devices.Count; $i++) {
+            Write-Host "    [$($i+1)]  $($devices[$i])" -ForegroundColor Cyan
+        }
+        $pick = (Read-Host "  Choose device number").Trim()
+        $pickNum = 0
+        if (-not [int]::TryParse($pick, [ref]$pickNum) -or $pickNum -lt 1 -or $pickNum -gt $devices.Count) {
+            Write-Host "  [-] Invalid device selection." -ForegroundColor Red
+            return $null
+        }
+        return $devices[$pickNum - 1]
+    }
+    elseif ($devices.Count -eq 1) {
+        Write-Host "  [+] Device: $($devices[0])" -ForegroundColor Cyan
+        return $devices[0]
+    }
+    else {
+        Write-Host "  [-] No ready device connected. Connect first via USB or Wi-Fi." -ForegroundColor Red
+        return $null
+    }
+}
+
+# ------------------------------------------------------------------
+# 7) Device tools submenu
+# ------------------------------------------------------------------
+function Show-DeviceTools {
+    Write-Host ""
+    Write-Host "  Device Tools:" -ForegroundColor Cyan
+    Write-Host "  [1]  Device info        (model, Android, battery, IP)" -ForegroundColor Gray
+    Write-Host "  [2]  Take screenshot    (saves PNG to tool folder)" -ForegroundColor Gray
+    Write-Host "  [3]  Install APK        (drag & drop or paste path)" -ForegroundColor Gray
+    Write-Host "  [4]  Reboot device      (normal / recovery / bootloader)" -ForegroundColor Gray
+    Write-Host "  [5]  Restart ADB server (kill-server + start-server)" -ForegroundColor Yellow
+    Write-Host "  [0]  Back to main menu" -ForegroundColor DarkGray
+    Write-Host ""
+    $toolChoice = (Read-Host "  Choose tool").Trim()
+
+    if ($toolChoice -eq '0' -or [string]::IsNullOrWhiteSpace($toolChoice)) { return }
+
+    if ($toolChoice -eq '5') {
+        Write-Host "  [*] Restarting ADB server ..." -ForegroundColor Yellow
+        adb kill-server 2>$null
+        adb start-server
+        Write-Host "  [+] ADB server restarted." -ForegroundColor Green
+        return
+    }
+
+    $serial = Select-ReadyDevice
+    if (-not $serial) { return }
+
+    switch ($toolChoice) {
+        '1' {
+            Write-Host ""
+            Write-Host "  [*] Fetching device info ..." -ForegroundColor Yellow
+            $brand = ((adb -s $serial shell getprop ro.product.manufacturer 2>$null) -join "").Trim()
+            $model = ((adb -s $serial shell getprop ro.product.model 2>$null) -join "").Trim()
+            $android = ((adb -s $serial shell getprop ro.build.version.release 2>$null) -join "").Trim()
+            $sdk = ((adb -s $serial shell getprop ro.build.version.sdk 2>$null) -join "").Trim()
+            $battRaw = (adb -s $serial shell dumpsys battery 2>$null) -join "`n"
+            $battMatch = [regex]::Match($battRaw, 'level:\s*(\d+)')
+            $battery = if ($battMatch.Success) { "$($battMatch.Groups[1].Value)%" } else { "Unknown" }
+            $sizeRaw = ((adb -s $serial shell wm size 2>$null) -join "`n").Trim()
+            $sizeMatch = [regex]::Match($sizeRaw, '(\d+x\d+)')
+            $resolution = if ($sizeMatch.Success) { $sizeMatch.Groups[1].Value } else { "Unknown" }
+            $wlanRaw = (adb -s $serial shell ip -f inet addr show wlan0 2>$null) -join "`n"
+            $ipMatch = [regex]::Match($wlanRaw, 'inet\s+(\d+\.\d+\.\d+\.\d+)')
+            $devIp = if ($ipMatch.Success) { $ipMatch.Groups[1].Value } else { "Not connected" }
+
+            Write-Host ""
+            Write-Host "  Model      : $brand $model" -ForegroundColor Cyan
+            Write-Host "  Android    : $android (API $sdk)" -ForegroundColor Cyan
+            Write-Host "  Battery    : $battery" -ForegroundColor Cyan
+            Write-Host "  Resolution : $resolution" -ForegroundColor Cyan
+            Write-Host "  Wi-Fi IP   : $devIp" -ForegroundColor Cyan
+        }
+        '2' {
+            $ts = Get-Date -Format "yyyyMMdd_HHmmss"
+            $remotePath = "/sdcard/adb_helper_shot_${ts}.png"
+            $localPath = Join-Path $ScriptDir "screenshot_${ts}.png"
+            Write-Host "  [*] Capturing screenshot ..." -ForegroundColor Yellow
+            adb -s $serial shell screencap -p $remotePath
+            if ($LASTEXITCODE -eq 0) {
+                adb -s $serial pull $remotePath $localPath | Out-Null
+                adb -s $serial shell rm -f $remotePath 2>$null
+                if (Test-Path $localPath) {
+                    Write-Host "  [+] Saved screenshot: $localPath" -ForegroundColor Green
+                }
+                else {
+                    Write-Host "  [-] Failed to pull screenshot." -ForegroundColor Red
+                }
+            }
+            else {
+                Write-Host "  [-] Failed to capture screenshot." -ForegroundColor Red
+            }
+        }
+        '3' {
+            $apkPath = (Read-Host "  Enter APK path (or drag & drop file here)").Trim().Trim('"').Trim("'")
+            if ([string]::IsNullOrWhiteSpace($apkPath) -or -not (Test-Path $apkPath)) {
+                Write-Host "  [-] APK file not found: $apkPath" -ForegroundColor Red
+                return
+            }
+            Write-Host "  [*] Installing APK ..." -ForegroundColor Yellow
+            adb -s $serial install -r $apkPath
+        }
+        '4' {
+            Write-Host ""
+            Write-Host "  Reboot mode:" -ForegroundColor Gray
+            Write-Host "  [1]  Normal" -ForegroundColor Cyan
+            Write-Host "  [2]  Recovery" -ForegroundColor Yellow
+            Write-Host "  [3]  Bootloader" -ForegroundColor Red
+            $rmode = (Read-Host "  Choose mode").Trim()
+            switch ($rmode) {
+                '1' { adb -s $serial reboot; Write-Host "  [+] Rebooting device ..." -ForegroundColor Green }
+                '2' { adb -s $serial reboot recovery; Write-Host "  [+] Rebooting to recovery ..." -ForegroundColor Green }
+                '3' { adb -s $serial reboot bootloader; Write-Host "  [+] Rebooting to bootloader ..." -ForegroundColor Green }
+                default { Write-Host "  [-] Cancelled." -ForegroundColor DarkYellow }
+            }
+        }
+        default {
+            Write-Host "  [-] Invalid tool option." -ForegroundColor Red
+        }
+    }
+}
+
+# ------------------------------------------------------------------
 # Main loop
 # ------------------------------------------------------------------
 while ($true) {
@@ -525,6 +635,7 @@ while ($true) {
         '4' { List-Devices }
         '5' { Disconnect-All }
         '6' { Mirror-Screen }
+        '7' { Show-DeviceTools }
         'Q' {
             Write-Host ""
             Write-Host "  Bye!" -ForegroundColor Cyan
