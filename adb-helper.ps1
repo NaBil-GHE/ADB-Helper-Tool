@@ -20,6 +20,7 @@ $scrcpyDir = Get-ChildItem -Path $ScriptDir -Directory -Filter "scrcpy*" |`
     Sort-Object Name -Descending | Select-Object -First 1 -ExpandProperty FullName
 $scrcpyExe = if ($scrcpyDir) { Join-Path $scrcpyDir "scrcpy.exe" } else { $null }
 $localAdb = if ($scrcpyDir) { Join-Path $scrcpyDir "adb.exe" } else { $null }
+$RecentDevicesFile = Join-Path $ScriptDir "recent-devices.json"
 
 # Add scrcpy folder to session PATH so adb.exe & scrcpy.exe are found automatically
 if ($scrcpyDir -and $env:PATH -notlike "*$scrcpyDir*") {
@@ -35,6 +36,43 @@ function Get-ReadyDeviceCount {
     if (-not (Get-Command adb -ErrorAction SilentlyContinue)) { return $null }
     $lines = adb devices 2>$null | Select-Object -Skip 1 | Where-Object { $_ -match '^\S+\s+device\s*$' -and $_ -notmatch '_adb-tls' }
     return @($lines).Count
+}
+
+function Get-RecentDevices {
+    if (-not (Test-Path $RecentDevicesFile)) { return @() }
+    try {
+        $raw = Get-Content -Path $RecentDevicesFile -Raw -Encoding UTF8
+        if ([string]::IsNullOrWhiteSpace($raw)) { return @() }
+        $parsed = $raw | ConvertFrom-Json
+        return @($parsed)
+    }
+    catch {
+        return @()
+    }
+}
+
+function Save-RecentDevice {
+    param([string]$Endpoint)
+    if ([string]::IsNullOrWhiteSpace($Endpoint)) { return }
+    $list = @(Get-RecentDevices | Where-Object { $_.endpoint -ne $Endpoint })
+    $entry = [PSCustomObject]@{
+        endpoint = $Endpoint
+        lastUsed = (Get-Date -Format "yyyy-MM-dd HH:mm")
+    }
+    $updated = @($entry) + $list | Select-Object -First 10
+    try {
+        ConvertTo-Json -InputObject @($updated) -Depth 2 | Set-Content -Path $RecentDevicesFile -Encoding UTF8
+    }
+    catch { }
+}
+
+function Connect-AdbEndpoint {
+    param([string]$Endpoint)
+    $out = (adb connect $Endpoint 2>&1) -join "`n"
+    Write-Host "  $out"
+    if ($out -match 'connected to|already connected') {
+        Save-RecentDevice -Endpoint $Endpoint
+    }
 }
 
 function Show-Menu {
@@ -108,7 +146,7 @@ function Switch-UsbToTcpIp {
         Write-Host "  [+] Device IP detected: $ip" -ForegroundColor Cyan
         $ans = (Read-Host "  Connect to ${ip}:55555 now? (y/n)").Trim().ToLower()
         if ($ans -eq 'y') {
-            adb connect "${ip}:55555"
+            Connect-AdbEndpoint -Endpoint "${ip}:55555"
         }
     }
     else {
@@ -118,15 +156,46 @@ function Switch-UsbToTcpIp {
             Write-Host "  [-] No IP entered. Skipping connect." -ForegroundColor Red
             return
         }
-        adb connect "${ip}:55555"
+        Connect-AdbEndpoint -Endpoint "${ip}:55555"
     }
 }
 
 # ------------------------------------------------------------------
-# 2) Direct connect by IP and port
+# 2) Direct connect by IP and port (with Recent Devices history)
 # ------------------------------------------------------------------
 function Connect-ByIp {
     Write-Host ""
+    $recent = @(Get-RecentDevices)
+    if ($recent.Count -gt 0) {
+        Write-Host "  Recent devices:" -ForegroundColor Cyan
+        for ($i = 0; $i -lt $recent.Count; $i++) {
+            Write-Host ("    [{0}]  {1,-22} ({2})" -f ($i + 1), $recent[$i].endpoint, $recent[$i].lastUsed) -ForegroundColor Gray
+        }
+        Write-Host "    [0]  Enter new IP : Port" -ForegroundColor Green
+        Write-Host "    [C]  Clear history" -ForegroundColor DarkYellow
+        Write-Host ""
+        $sel = (Read-Host "  Choose device or [0] for new").Trim()
+
+        if ($sel.ToUpper() -eq 'C') {
+            if (Test-Path $RecentDevicesFile) { Remove-Item -Path $RecentDevicesFile -Force -ErrorAction SilentlyContinue }
+            Write-Host "  [+] Recent devices history cleared." -ForegroundColor Green
+            return
+        }
+
+        $selNum = 0
+        if ([int]::TryParse($sel, [ref]$selNum) -and $selNum -ge 1 -and $selNum -le $recent.Count) {
+            $endpoint = $recent[$selNum - 1].endpoint
+            Write-Host "  [*] Connecting to $endpoint ..." -ForegroundColor Yellow
+            Connect-AdbEndpoint -Endpoint $endpoint
+            return
+        }
+        elseif ($sel -ne '' -and $sel -ne '0') {
+            Write-Host "  [-] Invalid selection." -ForegroundColor Red
+            return
+        }
+        Write-Host ""
+    }
+
     $ip = (Read-Host "  Enter IP address").Trim()
     if ([string]::IsNullOrWhiteSpace($ip)) {
         Write-Host "  [-] IP address cannot be empty." -ForegroundColor Red
@@ -143,7 +212,7 @@ function Connect-ByIp {
     }
 
     Write-Host "  [*] Connecting to ${ip}:${portNum} ..." -ForegroundColor Yellow
-    adb connect "${ip}:${portNum}"
+    Connect-AdbEndpoint -Endpoint "${ip}:${portNum}"
 }
 
 # ------------------------------------------------------------------
@@ -299,7 +368,7 @@ if not result:
         }
 
         Write-Host "  [*] Connecting to $connResult ..." -ForegroundColor Yellow
-        adb connect $connResult
+        Connect-AdbEndpoint -Endpoint $connResult
     }
     else {
         Write-Host "  [-] Pairing failed. Make sure phone is on the same Wi-Fi network." -ForegroundColor Red
