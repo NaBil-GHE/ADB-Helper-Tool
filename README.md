@@ -35,9 +35,11 @@ A portable cross-platform utility (**Windows** & **Linux / macOS**) for managing
 
 ```
 ADB-Helper-Tool/
-├── adb-helper.exe          ← Run on Windows
+├── adb-helper.exe          ← Run on Windows (CLI)
 ├── adb-helper.ps1          ← Windows PowerShell source
-├── adb-helper.sh           ← Run on Linux / macOS
+├── adb-helper.sh           ← Run on Linux / macOS (CLI)
+├── adb-helper-gui.py       ← Cross-platform Desktop GUI launcher
+├── gui/                    ← GUI frontend (HTML, CSS, JS)
 ├── build.ps1               ← Automated EXE build script (ps2exe)
 ├── .gitignore
 └── scrcpy-win64-v3.x.x/
@@ -52,7 +54,17 @@ ADB-Helper-Tool/
 
 ## Usage
 
-### Windows
+### Desktop GUI (Windows / Linux / macOS)
+Requires Python 3 only (zero extra web frameworks):
+```bash
+python3 adb-helper-gui.py
+```
+Opens the **ADB Helper Workbench** in your browser (`http://127.0.0.1:8765`) with:
+- Real SVG QR Code pairing with live mDNS discovery status
+- Live connected devices bay & one-click Recent Connections
+- Visual `scrcpy` preset switcher, inline screenshot preview, APK installer, File Transfer, App Manager, and Live Logcat
+
+### Windows (CLI)
 Double-click `adb-helper.exe` or run:
 ```powershell
 .\adb-helper.ps1

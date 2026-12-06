@@ -20,6 +20,9 @@ jobs:
       - name: Run ShellCheck (errors)
         run: shellcheck -S error adb-helper.sh
 
+      - name: Check Python GUI syntax
+        run: python3 -m py_compile adb-helper-gui.py
+
   build-windows:
     name: Lint PowerShell & Build EXE
     runs-on: windows-latest
