@@ -729,6 +729,165 @@ show_device_tools() {
 }
 
 # ------------------------------------------------------------------
+# CLI Quick Commands (non-interactive flags)
+# ------------------------------------------------------------------
+show_cli_help() {
+    cat <<EOF
+ADB Helper Tool — CLI Usage
+
+  ./adb-helper.sh                         Start interactive menu
+  ./adb-helper.sh --usb                   Switch USB device to TCP/IP (55555) & auto-connect
+  ./adb-helper.sh --connect <ip[:port]>   Connect to IP:Port (default port: 5555)
+  ./adb-helper.sh --reconnect             Reconnect to most recent saved device
+  ./adb-helper.sh --qr                    Start QR Code pairing (Android 11+)
+  ./adb-helper.sh --list                  List connected devices
+  ./adb-helper.sh --disconnect            Disconnect all wireless connections
+  ./adb-helper.sh --mirror [mode]         Launch scrcpy (modes: quick, perf, screen-off, record)
+  ./adb-helper.sh --screenshot            Capture screenshot to tool folder
+  ./adb-helper.sh --info                  Show connected device info
+  ./adb-helper.sh -h, --help              Show this help message
+EOF
+}
+
+cli_quick_usb() {
+    local ip=""
+    ip="$(adb -d shell ip -f inet addr show wlan0 2>/dev/null | grep -oE 'inet [0-9]+\.[0-9]+\.[0-9]+\.[0-9]+' | awk '{print $2}' | head -n 1)"
+    [ -z "$ip" ] && ip="$(adb -d shell ip route 2>/dev/null | grep -oE 'src [0-9]+\.[0-9]+\.[0-9]+\.[0-9]+' | awk '{print $2}' | head -n 1)"
+    echo -e "  ${YELLOW}[*] Switching USB device to TCP/IP (55555) ...${NC}"
+    if ! adb -d tcpip 55555 >/dev/null 2>&1; then
+        echo -e "  ${RED}[-] Failed. Connect a single device via USB with USB Debugging ON.${NC}"
+        exit 1
+    fi
+    sleep 2
+    if [ -n "$ip" ]; then
+        echo -e "  ${CYAN}[+] Connecting to ${ip}:55555 ...${NC}"
+        connect_adb_endpoint "${ip}:55555"
+    else
+        echo -e "  ${DARKYELLOW}[!] TCP/IP enabled on 55555, but could not auto-detect IP.${NC}"
+        exit 1
+    fi
+}
+
+cli_quick_reconnect() {
+    local py last_ep
+    py="$(find_python)"
+    if [ -z "$py" ] || [ ! -f "$RECENT_FILE" ]; then
+        echo -e "  ${RED}[-] No recent devices found.${NC}"
+        exit 1
+    fi
+    last_ep="$("$py" - "$RECENT_FILE" <<'PYEOF' 2>/dev/null
+import json, sys
+try:
+    with open(sys.argv[1], "r", encoding="utf-8") as f:
+        data = json.load(f)
+        if data and isinstance(data[0], dict):
+            print(data[0].get("endpoint", ""))
+except Exception:
+    pass
+PYEOF
+)"
+    if [ -z "$last_ep" ]; then
+        echo -e "  ${RED}[-] No recent devices found.${NC}"
+        exit 1
+    fi
+    echo -e "  ${YELLOW}[*] Reconnecting to $last_ep ...${NC}"
+    connect_adb_endpoint "$last_ep"
+}
+
+cli_quick_mirror() {
+    local mode="${1:-quick}"
+    if ! command -v scrcpy >/dev/null 2>&1; then
+        echo -e "  ${RED}[-] scrcpy not found in PATH.${NC}"
+        exit 1
+    fi
+    select_ready_device || exit 1
+    local -a scrcpy_args=(-s "$SELECTED_SERIAL")
+    case "$mode" in
+        quick) ;;
+        perf) scrcpy_args+=(--max-size 1280 --video-bit-rate 4M --max-fps 60) ;;
+        screen-off) scrcpy_args+=(--turn-screen-off --stay-awake) ;;
+        record)
+            local fname="$SCRIPT_DIR/screen_$(date +%Y%m%d_%H%M%S).mp4"
+            scrcpy_args+=(--record "$fname")
+            echo -e "  ${DARKGRAY}[+] Recording to: $fname${NC}"
+            ;;
+        *)
+            echo -e "  ${RED}[-] Unknown mirror mode '$mode'. Use: quick, perf, screen-off, record${NC}"
+            exit 1
+            ;;
+    esac
+    echo -e "  ${MAGENTA}[*] Launching scrcpy ($mode) ...${NC}"
+    nohup scrcpy "${scrcpy_args[@]}" >/dev/null 2>&1 &
+    echo -e "  ${GREEN}[+] scrcpy launched in background.${NC}"
+}
+
+cli_quick_screenshot() {
+    select_ready_device || exit 1
+    local ts remote_path local_path
+    ts="$(date +%Y%m%d_%H%M%S)"
+    remote_path="/sdcard/adb_helper_shot_${ts}.png"
+    local_path="$SCRIPT_DIR/screenshot_${ts}.png"
+    if adb -s "$SELECTED_SERIAL" shell screencap -p "$remote_path"; then
+        adb -s "$SELECTED_SERIAL" pull "$remote_path" "$local_path" >/dev/null
+        adb -s "$SELECTED_SERIAL" shell rm -f "$remote_path" 2>/dev/null
+        echo -e "  ${GREEN}[+] Saved screenshot: $local_path${NC}"
+    else
+        echo -e "  ${RED}[-] Failed to capture screenshot.${NC}"
+        exit 1
+    fi
+}
+
+cli_quick_info() {
+    select_ready_device || exit 1
+    local serial="$SELECTED_SERIAL"
+    local brand model android sdk battery resolution dev_ip
+    brand="$(adb -s "$serial" shell getprop ro.product.manufacturer 2>/dev/null | tr -d '\r')"
+    model="$(adb -s "$serial" shell getprop ro.product.model 2>/dev/null | tr -d '\r')"
+    android="$(adb -s "$serial" shell getprop ro.build.version.release 2>/dev/null | tr -d '\r')"
+    sdk="$(adb -s "$serial" shell getprop ro.build.version.sdk 2>/dev/null | tr -d '\r')"
+    battery="$(adb -s "$serial" shell dumpsys battery 2>/dev/null | awk '/level:/ {print $2"%"; exit}')"
+    [ -z "$battery" ] && battery="Unknown"
+    resolution="$(adb -s "$serial" shell wm size 2>/dev/null | grep -oE '[0-9]+x[0-9]+' | head -n 1)"
+    [ -z "$resolution" ] && resolution="Unknown"
+    dev_ip="$(adb -s "$serial" shell ip -f inet addr show wlan0 2>/dev/null | grep -oE 'inet [0-9]+\.[0-9]+\.[0-9]+\.[0-9]+' | awk '{print $2}' | head -n 1)"
+    [ -z "$dev_ip" ] && dev_ip="Not connected"
+    echo -e "  ${CYAN}Model      : $brand $model${NC}"
+    echo -e "  ${CYAN}Android    : $android (API $sdk)${NC}"
+    echo -e "  ${CYAN}Battery    : $battery${NC}"
+    echo -e "  ${CYAN}Resolution : $resolution${NC}"
+    echo -e "  ${CYAN}Wi-Fi IP   : $dev_ip${NC}"
+}
+
+if [ "$#" -gt 0 ]; then
+    case "$1" in
+        -h|--help) show_cli_help ;;
+        --usb) cli_quick_usb ;;
+        --connect)
+            if [ -z "${2:-}" ]; then
+                echo -e "  ${RED}[-] Usage: ./adb-helper.sh --connect <ip[:port]>${NC}"
+                exit 1
+            fi
+            target="$2"
+            [[ "$target" != *:* ]] && target="${target}:5555"
+            connect_adb_endpoint "$target"
+            ;;
+        --reconnect) cli_quick_reconnect ;;
+        --qr) pair_with_qr ;;
+        --list) list_devices ;;
+        --disconnect) disconnect_all ;;
+        --mirror) cli_quick_mirror "${2:-quick}" ;;
+        --screenshot) cli_quick_screenshot ;;
+        --info) cli_quick_info ;;
+        *)
+            echo -e "  ${RED}[-] Unknown option: $1${NC}"
+            show_cli_help
+            exit 1
+            ;;
+    esac
+    exit 0
+fi
+
+# ------------------------------------------------------------------
 # Main loop
 # ------------------------------------------------------------------
 while true; do
