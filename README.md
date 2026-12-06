@@ -95,8 +95,11 @@ You can also choose to launch `scrcpy` in the **background** so the menu stays u
 - **[1] Device info** — Model, Android version & API level, battery percentage, screen resolution, and Wi-Fi IP
 - **[2] Take screenshot** — Saves `screenshot_YYYYMMDD_HHmmss.png` in the tool folder
 - **[3] Install APK** — Paste or drag & drop an APK path to install (`adb install -r`)
-- **[4] Reboot device** — Normal, Recovery, or Bootloader
-- **[5] Restart ADB server** — Runs `adb kill-server` and `adb start-server`
+- **[4] File transfer** — Push files/folders to the phone (`/sdcard/Download/`) or pull files to PC
+- **[5] App manager** — Search 3rd-party apps, clear data (`pm clear`), force-stop, or uninstall
+- **[6] Live Logcat** — Stream device logs with optional keyword or tag:level filter (e.g. `*:E`)
+- **[7] Reboot device** — Normal, Recovery, or Bootloader
+- **[8] Restart ADB server** — Runs `adb kill-server` and `adb start-server`
 
 ---
 
