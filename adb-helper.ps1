@@ -179,16 +179,19 @@ from zeroconf import Zeroconf, ServiceBrowser
 
 target_name = sys.argv[1]
 service_type = sys.argv[2]   # _adb-tls-pairing._tcp.local. or _adb-tls-connect._tcp.local.
+target_ip = sys.argv[3] if len(sys.argv) > 3 else ""
 result = {}
 
 class Listener:
     def add_service(self, zc, svc_type, name):
         info = zc.get_service_info(svc_type, name)
         if info and (target_name == '*' or target_name in name):
-            addr = socket.inet_ntoa(info.addresses[0]) if info.addresses else None
-            if addr:
-                result['ip']   = addr
-                result['port'] = info.port
+            addrs = [socket.inet_ntoa(a) for a in info.addresses if len(a) == 4]
+            for addr in addrs:
+                if not target_ip or addr == target_ip:
+                    result['ip']   = addr
+                    result['port'] = info.port
+                    return
     def remove_service(self, *a): pass
     def update_service(self, *a): pass
 
@@ -209,17 +212,22 @@ if not result:
     Write-Host ""
 
     $env:PYTHONIOENCODING = "utf-8"
-    $pairResult = & $python.Source -X utf8 -c $discoverScript $svcName "_adb-tls-pairing._tcp.local."
+    $pairResult = (& $python.Source -X utf8 -c $discoverScript $svcName "_adb-tls-pairing._tcp.local." | Select-Object -Last 1)
+    if ($pairResult) { $pairResult = $pairResult.Trim() }
 
     if ($pairResult -eq "TIMEOUT" -or [string]::IsNullOrWhiteSpace($pairResult)) {
         Write-Host "  [-] Auto-discovery timed out. Enter manually:" -ForegroundColor DarkYellow
-        $pairIp = Read-Host "  Phone IP"
-        $pairPort = Read-Host "  Pairing port"
+        $pairIp = (Read-Host "  Phone IP").Trim()
+        $pairPort = (Read-Host "  Pairing port").Trim()
+        if ([string]::IsNullOrWhiteSpace($pairIp) -or [string]::IsNullOrWhiteSpace($pairPort)) {
+            Write-Host "  [-] IP and pairing port are required. Aborting." -ForegroundColor Red
+            return
+        }
         $pairResult = "${pairIp}:${pairPort}"
     }
     else {
         Write-Host "  [+] Found device: $pairResult" -ForegroundColor Green
-        $pairIp = $pairResult.Split(':')[0]
+        $pairIp = $pairResult.Split(':')[0].Trim()
     }
 
     Write-Host "  [*] Pairing with $pairResult ..." -ForegroundColor Yellow
@@ -229,11 +237,16 @@ if not result:
         Write-Host "  [+] Paired! Waiting for connection port ..." -ForegroundColor Green
         Start-Sleep -Seconds 1
 
-        $connResult = & $python.Source -X utf8 -c $discoverScript "*" "_adb-tls-connect._tcp.local."
+        $connResult = (& $python.Source -X utf8 -c $discoverScript "*" "_adb-tls-connect._tcp.local." $pairIp | Select-Object -Last 1)
+        if ($connResult) { $connResult = $connResult.Trim() }
 
         if ($connResult -eq "TIMEOUT" -or [string]::IsNullOrWhiteSpace($connResult)) {
             Write-Host "  [!] Could not auto-detect connection port." -ForegroundColor DarkYellow
-            $connPort = Read-Host "  Enter connection port shown in Wireless Debugging"
+            $connPort = (Read-Host "  Enter connection port shown in Wireless Debugging").Trim()
+            if ([string]::IsNullOrWhiteSpace($connPort)) {
+                Write-Host "  [-] Connection port is required. Aborting." -ForegroundColor Red
+                return
+            }
             $connResult = "${pairIp}:${connPort}"
         }
         else {
