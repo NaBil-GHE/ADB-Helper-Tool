@@ -64,6 +64,23 @@ chmod +x adb-helper.sh
 ./adb-helper.sh
 ```
 
+### Quick CLI Commands (No Menu)
+
+Run actions directly from your terminal or shortcuts:
+
+| Action | Linux / macOS | Windows (`ps1` or `exe`) |
+|--------|---------------|--------------------------|
+| Switch USB → Wi-Fi | `./adb-helper.sh --usb` | `.\adb-helper.ps1 -Usb` |
+| Connect by IP:Port | `./adb-helper.sh --connect 192.168.1.5:5555` | `.\adb-helper.ps1 -Connect 192.168.1.5:5555` |
+| Reconnect last device | `./adb-helper.sh --reconnect` | `.\adb-helper.ps1 -Reconnect` |
+| QR Code pairing | `./adb-helper.sh --qr` | `.\adb-helper.ps1 -Qr` |
+| List devices | `./adb-helper.sh --list` | `.\adb-helper.ps1 -List` |
+| Disconnect all | `./adb-helper.sh --disconnect` | `.\adb-helper.ps1 -Disconnect` |
+| Mirror screen | `./adb-helper.sh --mirror [quick\|perf\|screen-off\|record]` | `.\adb-helper.ps1 -Mirror [-Mode perf]` |
+| Take screenshot | `./adb-helper.sh --screenshot` | `.\adb-helper.ps1 -Screenshot` |
+| Device info | `./adb-helper.sh --info` | `.\adb-helper.ps1 -Info` |
+| Show help | `./adb-helper.sh --help` | `.\adb-helper.ps1 -Help` |
+
 ### Option 1 — USB to Wireless
 1. Connect phone via USB with **USB Debugging** enabled
 2. Choose **[1]** — the tool detects the Wi-Fi IP (`wlan0`), switches the USB device to TCP/IP on port `55555`, and connects
