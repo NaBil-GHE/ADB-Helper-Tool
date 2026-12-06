@@ -9,6 +9,20 @@
 #    6) Mirror phone screen (scrcpy)
 #    7) Device tools (info, screenshot, APK, reboot, ADB server)
 # =============================================================
+param(
+    [switch]$Help,
+    [switch]$Usb,
+    [string]$Connect,
+    [switch]$Reconnect,
+    [switch]$Qr,
+    [switch]$List,
+    [switch]$Disconnect,
+    [switch]$Mirror,
+    [ValidateSet('quick', 'perf', 'screen-off', 'record')]
+    [string]$Mode = 'quick',
+    [switch]$Screenshot,
+    [switch]$Info
+)
 
 # ------------------------------------------------------------------
 # Auto-resolve paths for adb and scrcpy from local folder
@@ -719,6 +733,154 @@ function Show-DeviceTools {
         }
     }
 }
+
+# ------------------------------------------------------------------
+# CLI Quick Commands (non-interactive parameters)
+# ------------------------------------------------------------------
+function Show-CliHelp {
+    Write-Host @"
+ADB Helper Tool — CLI Usage
+
+  .\adb-helper.ps1                        Start interactive menu
+  .\adb-helper.ps1 -Usb                   Switch USB device to TCP/IP (55555) & auto-connect
+  .\adb-helper.ps1 -Connect <ip[:port]>   Connect to IP:Port (default port: 5555)
+  .\adb-helper.ps1 -Reconnect             Reconnect to most recent saved device
+  .\adb-helper.ps1 -Qr                    Start QR Code pairing (Android 11+)
+  .\adb-helper.ps1 -List                  List connected devices
+  .\adb-helper.ps1 -Disconnect            Disconnect all wireless connections
+  .\adb-helper.ps1 -Mirror [-Mode <m>]    Launch scrcpy (modes: quick, perf, screen-off, record)
+  .\adb-helper.ps1 -Screenshot            Capture screenshot to tool folder
+  .\adb-helper.ps1 -Info                  Show connected device info
+  .\adb-helper.ps1 -Help                  Show this help message
+"@
+}
+
+function Invoke-CliQuickUsb {
+    $ip = $null
+    $wlanOutput = (adb -d shell ip -f inet addr show wlan0 2>$null) -join "`n"
+    if ($wlanOutput) {
+        $m = [regex]::Match($wlanOutput, 'inet\s+(\d+\.\d+\.\d+\.\d+)')
+        if ($m.Success) { $ip = $m.Groups[1].Value }
+    }
+    if (-not $ip) {
+        $routeOutput = (adb -d shell ip route 2>$null) -join "`n"
+        if ($routeOutput) {
+            $m = [regex]::Match($routeOutput, 'src\s+(\d+\.\d+\.\d+\.\d+)')
+            if ($m.Success) { $ip = $m.Groups[1].Value }
+        }
+    }
+    Write-Host "  [*] Switching USB device to TCP/IP (55555) ..." -ForegroundColor Yellow
+    adb -d tcpip 55555 | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "  [-] Failed. Connect a single device via USB with USB Debugging ON." -ForegroundColor Red
+        exit 1
+    }
+    Start-Sleep -Seconds 2
+    if ($ip) {
+        Write-Host "  [+] Connecting to ${ip}:55555 ..." -ForegroundColor Cyan
+        Connect-AdbEndpoint -Endpoint "${ip}:55555"
+    }
+    else {
+        Write-Host "  [!] TCP/IP enabled on 55555, but could not auto-detect IP." -ForegroundColor DarkYellow
+        exit 1
+    }
+}
+
+function Invoke-CliQuickReconnect {
+    $recent = @(Get-RecentDevices)
+    if ($recent.Count -eq 0 -or [string]::IsNullOrWhiteSpace($recent[0].endpoint)) {
+        Write-Host "  [-] No recent devices found." -ForegroundColor Red
+        exit 1
+    }
+    $ep = $recent[0].endpoint
+    Write-Host "  [*] Reconnecting to $ep ..." -ForegroundColor Yellow
+    Connect-AdbEndpoint -Endpoint $ep
+}
+
+function Invoke-CliQuickMirror {
+    param([string]$Preset)
+    $scrcpyBin = $null
+    if ($scrcpyExe -and (Test-Path $scrcpyExe)) { $scrcpyBin = $scrcpyExe }
+    elseif (Get-Command scrcpy -ErrorAction SilentlyContinue) { $scrcpyBin = (Get-Command scrcpy).Source }
+    if (-not $scrcpyBin) {
+        Write-Host "  [-] scrcpy not found." -ForegroundColor Red
+        exit 1
+    }
+    $serial = Select-ReadyDevice
+    if (-not $serial) { exit 1 }
+
+    $scrcpyArgs = @("-s", $serial)
+    switch ($Preset) {
+        'quick' { }
+        'perf' { $scrcpyArgs += "--max-size"; $scrcpyArgs += "1280"; $scrcpyArgs += "--video-bit-rate"; $scrcpyArgs += "4M"; $scrcpyArgs += "--max-fps"; $scrcpyArgs += "60" }
+        'screen-off' { $scrcpyArgs += "--turn-screen-off"; $scrcpyArgs += "--stay-awake" }
+        'record' {
+            $fname = Join-Path $ScriptDir "screen_$(Get-Date -Format 'yyyyMMdd_HHmmss').mp4"
+            $scrcpyArgs += "--record"; $scrcpyArgs += $fname
+            Write-Host "  [+] Recording to: $fname" -ForegroundColor DarkGray
+        }
+    }
+    Write-Host "  [*] Launching scrcpy ($Preset) ..." -ForegroundColor Magenta
+    Start-Process -FilePath $scrcpyBin -ArgumentList $scrcpyArgs
+    Write-Host "  [+] scrcpy launched in background." -ForegroundColor Green
+}
+
+function Invoke-CliQuickScreenshot {
+    $serial = Select-ReadyDevice
+    if (-not $serial) { exit 1 }
+    $ts = Get-Date -Format "yyyyMMdd_HHmmss"
+    $remotePath = "/sdcard/adb_helper_shot_${ts}.png"
+    $localPath = Join-Path $ScriptDir "screenshot_${ts}.png"
+    adb -s $serial shell screencap -p $remotePath
+    if ($LASTEXITCODE -eq 0) {
+        adb -s $serial pull $remotePath $localPath | Out-Null
+        adb -s $serial shell rm -f $remotePath 2>$null
+        Write-Host "  [+] Saved screenshot: $localPath" -ForegroundColor Green
+    }
+    else {
+        Write-Host "  [-] Failed to capture screenshot." -ForegroundColor Red
+        exit 1
+    }
+}
+
+function Invoke-CliQuickInfo {
+    $serial = Select-ReadyDevice
+    if (-not $serial) { exit 1 }
+    $brand = ((adb -s $serial shell getprop ro.product.manufacturer 2>$null) -join "").Trim()
+    $model = ((adb -s $serial shell getprop ro.product.model 2>$null) -join "").Trim()
+    $android = ((adb -s $serial shell getprop ro.build.version.release 2>$null) -join "").Trim()
+    $sdk = ((adb -s $serial shell getprop ro.build.version.sdk 2>$null) -join "").Trim()
+    $battRaw = (adb -s $serial shell dumpsys battery 2>$null) -join "`n"
+    $battMatch = [regex]::Match($battRaw, 'level:\s*(\d+)')
+    $battery = if ($battMatch.Success) { "$($battMatch.Groups[1].Value)%" } else { "Unknown" }
+    $sizeRaw = ((adb -s $serial shell wm size 2>$null) -join "`n").Trim()
+    $sizeMatch = [regex]::Match($sizeRaw, '(\d+x\d+)')
+    $resolution = if ($sizeMatch.Success) { $sizeMatch.Groups[1].Value } else { "Unknown" }
+    $wlanRaw = (adb -s $serial shell ip -f inet addr show wlan0 2>$null) -join "`n"
+    $ipMatch = [regex]::Match($wlanRaw, 'inet\s+(\d+\.\d+\.\d+\.\d+)')
+    $devIp = if ($ipMatch.Success) { $ipMatch.Groups[1].Value } else { "Not connected" }
+    Write-Host "  Model      : $brand $model" -ForegroundColor Cyan
+    Write-Host "  Android    : $android (API $sdk)" -ForegroundColor Cyan
+    Write-Host "  Battery    : $battery" -ForegroundColor Cyan
+    Write-Host "  Resolution : $resolution" -ForegroundColor Cyan
+    Write-Host "  Wi-Fi IP   : $devIp" -ForegroundColor Cyan
+}
+
+if ($Help) { Show-CliHelp; exit 0 }
+if ($Usb) { Invoke-CliQuickUsb; exit 0 }
+if (-not [string]::IsNullOrWhiteSpace($Connect)) {
+    $target = $Connect.Trim()
+    if ($target -notmatch ':') { $target = "${target}:5555" }
+    Connect-AdbEndpoint -Endpoint $target
+    exit 0
+}
+if ($Reconnect) { Invoke-CliQuickReconnect; exit 0 }
+if ($Qr) { Pair-WithQrCode; exit 0 }
+if ($List) { List-Devices; exit 0 }
+if ($Disconnect) { Disconnect-All; exit 0 }
+if ($Mirror) { Invoke-CliQuickMirror -Preset $Mode; exit 0 }
+if ($Screenshot) { Invoke-CliQuickScreenshot; exit 0 }
+if ($Info) { Invoke-CliQuickInfo; exit 0 }
 
 # ------------------------------------------------------------------
 # Main loop
