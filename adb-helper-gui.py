@@ -170,15 +170,46 @@ def get_devices():
 
 
 def mdns_discover(target_name: str, service_type: str, target_ip: str = "", timeout_sec: float = 60.0):
+    """Discover ADB wireless service using built-in `adb mdns services` (fast & reliable on Linux/Win/macOS),
+    falling back to Python zeroconf only if `adb mdns services` is unsupported."""
+    short_type = service_type.replace(".local.", "").rstrip(".")
+    run_adb(["start-server"], timeout=8)
+
+    # Probe whether `adb mdns services` works
+    probe_code, _, _ = run_adb(["mdns", "services"], timeout=5)
+    if probe_code == 0:
+        deadline = time.time() + timeout_sec
+        while time.time() < deadline:
+            code, out, _ = run_adb(["mdns", "services"], timeout=5)
+            if code == 0:
+                for line in out.splitlines():
+                    line = line.strip()
+                    if not line or line.lower().startswith("list of"):
+                        continue
+                    parts = line.split()
+                    if len(parts) < 3:
+                        continue
+                    inst_name, svc_t, endpoint = parts[0], parts[1], parts[2]
+                    if short_type not in svc_t:
+                        continue
+                    if target_name != "*" and target_name not in inst_name:
+                        continue
+                    if target_ip and not endpoint.startswith(target_ip + ":"):
+                        continue
+                    return endpoint, ""
+            time.sleep(0.5)
+        return None, "Discovery timed out. Ensure phone and PC are on the same Wi-Fi network."
+
+    # Fallback: Python zeroconf
     try:
         from zeroconf import ServiceBrowser, Zeroconf
     except ImportError:
-        return None, "Python 'zeroconf' library is missing. Run: pip install zeroconf"
+        return None, "ADB mDNS unavailable and Python 'zeroconf' library is missing."
 
     result = {}
 
     class Listener:
-        def add_service(self, zc, svc_type, name):
+        def _inspect(self, zc, svc_type, name):
             info = zc.get_service_info(svc_type, name)
             if info and (target_name == "*" or target_name in name):
                 addrs = [socket.inet_ntoa(a) for a in info.addresses if len(a) == 4]
@@ -188,10 +219,13 @@ def mdns_discover(target_name: str, service_type: str, target_ip: str = "", time
                         result["port"] = info.port
                         return
 
-        def remove_service(self, *a):
-            pass
+        def add_service(self, zc, svc_type, name):
+            self._inspect(zc, svc_type, name)
 
-        def update_service(self, *a):
+        def update_service(self, zc, svc_type, name):
+            self._inspect(zc, svc_type, name)
+
+        def remove_service(self, *a):
             pass
 
     zc = Zeroconf()
