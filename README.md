@@ -2,90 +2,112 @@
 
 > Made by **NABIL GHENISSA**
 
-A portable Windows utility for managing Android devices wirelessly via ADB — no manual commands needed.
+A portable cross-platform utility (**Windows** & **Linux / macOS**) for managing Android devices wirelessly via ADB and `scrcpy` — no manual commands needed.
 
 ## Features
 
 | Option | Description |
 |--------|-------------|
-| **1** USB → TCP/IP | Switch a USB-connected device to wireless mode on port `55555`, auto-detects IP and connects |
-| **2** Connect by IP | Manually enter IP and port to connect directly |
-| **3** QR Code Pairing | Fully automatic wireless pairing for Android 11+ — no IP or port typing required |
-| **4** List devices | Show all currently connected devices |
+| **1** USB → TCP/IP | Switch a USB-connected device (`adb -d`) to wireless mode on port `55555`, auto-detects `wlan0` IP and connects |
+| **2** Connect by IP | Connect directly by IP:Port or pick from **Recent Devices** history (`recent-devices.json`) |
+| **3** QR Code Pairing | Fully automatic wireless pairing for Android 11+ with mDNS auto-discovery matched to the paired device IP |
+| **4** List devices | Show all currently connected devices (`adb devices -l`) |
 | **5** Disconnect all | Disconnect all wireless ADB connections |
-| **6** Mirror screen | Stream the phone screen to PC via scrcpy |
+| **6** Mirror screen | Stream or record the phone screen via `scrcpy` (with screen-off/awake, FPS, audio, and background launch) |
+| **7** Device tools | Device info (model, Android, battery, IP), take screenshot (PNG), install APK, reboot, and restart ADB server |
+
+> The main menu also displays a live status bar for `ADB`, `scrcpy`, and connected ready devices.
 
 ---
 
 ## Requirements
 
-| Tool | Notes |
-|------|-------|
-| `adb` | Included in the bundled `scrcpy-win64-*` folder — no separate install needed |
-| `scrcpy` | Place the `scrcpy-win64-*` folder next to `adb-helper.exe` |
-| Python 3 | Required for QR code display and mDNS auto-discovery |
-| Python libs | `qrcode`, `zeroconf` — installed automatically on first use |
+| Tool | Windows | Linux / macOS |
+|------|---------|---------------|
+| `adb` | Bundled in `scrcpy-win64-*` folder | Install via package manager (`android-tools-adb` / `brew install android-platform-tools`) |
+| `scrcpy` | Place `scrcpy-win64-*` next to `adb-helper.exe` | Install via package manager (`sudo apt install scrcpy` / `brew install scrcpy`) |
+| Python 3 | Required for QR code display and mDNS auto-discovery | Required for QR code, mDNS auto-discovery, and recent devices JSON |
+| Python libs | `qrcode`, `zeroconf` — installed automatically on first use | `qrcode`, `zeroconf` — installed automatically on first use |
 
 ---
 
 ## Folder Structure
 
 ```
-Adb Dev\
-├── adb-helper.exe          ← Run this
-├── adb-helper.ps1          ← Source script
-└── scrcpy-win64-v3.x.x\
+ADB-Helper-Tool/
+├── adb-helper.exe          ← Run on Windows
+├── adb-helper.ps1          ← Windows PowerShell source
+├── adb-helper.sh           ← Run on Linux / macOS
+├── build.ps1               ← Automated EXE build script (ps2exe)
+├── .gitignore
+└── scrcpy-win64-v3.x.x/
     ├── scrcpy.exe
     ├── adb.exe
     └── ...
 ```
 
-> `adb.exe` and `scrcpy.exe` are auto-detected from the `scrcpy-win64-*` subfolder.  
-> No need to add anything to the system PATH.
+> On Windows, `adb.exe` and `scrcpy.exe` are auto-detected from the `scrcpy-win64-*` subfolder — no need to add anything to the system PATH.
 
 ---
 
 ## Usage
 
+### Windows
+Double-click `adb-helper.exe` or run:
+```powershell
+.\adb-helper.ps1
+```
+
+### Linux / macOS
+```bash
+chmod +x adb-helper.sh
+./adb-helper.sh
+```
+
 ### Option 1 — USB to Wireless
 1. Connect phone via USB with **USB Debugging** enabled
-2. Run `adb-helper.exe` → choose **[1]**
-3. Unplug the USB cable — device is now connected wirelessly
+2. Choose **[1]** — the tool detects the Wi-Fi IP (`wlan0`), switches the USB device to TCP/IP on port `55555`, and connects
+3. Unplug the USB cable — device is now connected wirelessly and saved to Recent Devices
 
-### Option 2 — Connect by IP
-1. Make sure phone and PC are on the same Wi-Fi
-2. On phone: Settings → Developer Options → Wireless Debugging → note the IP and port
-3. Run `adb-helper.exe` → choose **[2]** → enter IP and port
+### Option 2 — Connect by IP (with Recent Devices)
+1. Pick a previously connected device from the **Recent devices** list, or choose **[0]** to enter a new IP and port
+2. Choose **[C]** anytime to clear the saved history
 
 ### Option 3 — QR Code Pairing (Android 11+)
 1. On phone: Settings → Developer Options → Wireless Debugging → **Pair device with QR code**
-2. Run `adb-helper.exe` → choose **[3]**
-3. Scan the QR code displayed in the terminal
-4. Everything else (pairing + connecting) happens **automatically**
+2. Choose **[3]** and scan the QR code displayed in the terminal
+3. Pairing and connecting happen **automatically**
 
-### Option 6 — Mirror Screen
-After connecting the device, choose **[6]** and pick a launch mode:
+### Option 6 — Mirror Screen (`scrcpy`)
+After selecting a connected device, pick a launch mode:
 
 | Mode | Description |
 |------|-------------|
 | **1** Quick launch | Full quality, no limits |
-| **2** Performance | 1280p + 4 Mbps — optimized for Wi-Fi |
-| **3** Record screen | Saves `screen_YYYYMMDD_HHmmss.mp4` in current folder |
-| **4** Custom | Choose resolution, bitrate, and output file manually |
+| **2** Performance | 1280p + 4 Mbps + 60fps — optimized for Wi-Fi |
+| **3** Screen-off & Awake | Turns phone screen off while keeping device awake (`--turn-screen-off --stay-awake`) |
+| **4** Record screen | Saves `screen_YYYYMMDD_HHmmss.mp4` in the tool folder |
+| **5** Custom | Choose resolution, bitrate, max FPS, audio mute, screen-off, and recording file |
+
+You can also choose to launch `scrcpy` in the **background** so the menu stays usable.
+
+### Option 7 — Device Tools
+- **[1] Device info** — Model, Android version & API level, battery percentage, screen resolution, and Wi-Fi IP
+- **[2] Take screenshot** — Saves `screenshot_YYYYMMDD_HHmmss.png` in the tool folder
+- **[3] Install APK** — Paste or drag & drop an APK path to install (`adb install -r`)
+- **[4] Reboot device** — Normal, Recovery, or Bootloader
+- **[5] Restart ADB server** — Runs `adb kill-server` and `adb start-server`
 
 ---
 
-## Building the EXE
+## Building the Windows EXE
 
-Requires the [ps2exe](https://github.com/MScholtes/PS2EXE) PowerShell module:
+Run the included build script (automatically installs [ps2exe](https://github.com/MScholtes/PS2EXE) if missing):
 
 ```powershell
-Install-Module -Name ps2exe -Scope CurrentUser -Force
-
-Invoke-PS2EXE -InputFile "adb-helper.ps1" `
-              -OutputFile "adb-helper.exe" `
-              -Title "ADB Helper Tool" `
-              -Version "1.0.6.0"
+.\build.ps1
+# or specify a custom version:
+.\build.ps1 -Version "1.1.0.0"
 ```
 
 ---
@@ -94,7 +116,7 @@ Invoke-PS2EXE -InputFile "adb-helper.ps1" `
 
 https://github.com/Genymobile/scrcpy/releases/latest
 
-Download the `scrcpy-win64-vX.X.X.zip`, extract it next to `adb-helper.exe`, and you're done.
+On Windows, download `scrcpy-win64-vX.X.X.zip` and extract it next to `adb-helper.exe`.
 
 ---
 
@@ -102,8 +124,8 @@ Download the `scrcpy-win64-vX.X.X.zip`, extract it next to `adb-helper.exe`, and
 
 | Problem | Solution |
 |---------|----------|
-| `adb` not found | Make sure the `scrcpy-win64-*` folder is next to the EXE |
-| QR code shows `?` | Terminal doesn't support UTF-8 — run via `adb-helper.exe` directly, not from a legacy `cmd` window |
+| `adb` not found | On Windows, ensure `scrcpy-win64-*` is next to the EXE. On Linux/macOS, install `adb` via your package manager |
+| QR code shows `?` | Terminal doesn't support UTF-8 — run via `adb-helper.exe` or Windows Terminal, not legacy `cmd` |
 | QR pairing timeout | Make sure phone and PC are on the **same Wi-Fi network** |
-| scrcpy not found | Extract the scrcpy zip next to `adb-helper.exe` |
+| Unauthorized device | Unlock your phone and accept the **Allow USB debugging** prompt |
 | EXE blocked by Windows | Right-click → Properties → Unblock, or run `Set-ExecutionPolicy RemoteSigned` |
