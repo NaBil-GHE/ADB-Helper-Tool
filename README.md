@@ -58,8 +58,10 @@ ADB-Helper-Tool/
 Native desktop app built with **CustomTkinter**:
 ```bash
 pip install -r requirements.txt
-python3 adb-helper-gui.py
 ```
+- **Windows (double-click, no console window)**: run `launch-gui.vbs`
+- **Linux (Applications Menu shortcut)**: run `./install-linux-app.sh` once, then open **ADB Helper Workbench** directly from your app launcher
+- **Linux / macOS (direct script)**: `./launch-gui.sh` or `python3 adb-helper-gui.py`
 Features:
 - Real PNG QR Code pairing with live mDNS discovery status
 - Live connected devices bay & one-click Recent Connections
