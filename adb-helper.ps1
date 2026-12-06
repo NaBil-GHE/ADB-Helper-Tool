@@ -528,15 +528,18 @@ function Show-DeviceTools {
     Write-Host "  [1]  Device info        (model, Android, battery, IP)" -ForegroundColor Gray
     Write-Host "  [2]  Take screenshot    (saves PNG to tool folder)" -ForegroundColor Gray
     Write-Host "  [3]  Install APK        (drag & drop or paste path)" -ForegroundColor Gray
-    Write-Host "  [4]  Reboot device      (normal / recovery / bootloader)" -ForegroundColor Gray
-    Write-Host "  [5]  Restart ADB server (kill-server + start-server)" -ForegroundColor Yellow
+    Write-Host "  [4]  File transfer      (push to phone / pull from phone)" -ForegroundColor Gray
+    Write-Host "  [5]  App manager        (search, uninstall, clear data)" -ForegroundColor Gray
+    Write-Host "  [6]  Live Logcat        (optional filter, Ctrl+C to stop)" -ForegroundColor Gray
+    Write-Host "  [7]  Reboot device      (normal / recovery / bootloader)" -ForegroundColor Gray
+    Write-Host "  [8]  Restart ADB server (kill-server + start-server)" -ForegroundColor Yellow
     Write-Host "  [0]  Back to main menu" -ForegroundColor DarkGray
     Write-Host ""
     $toolChoice = (Read-Host "  Choose tool").Trim()
 
     if ($toolChoice -eq '0' -or [string]::IsNullOrWhiteSpace($toolChoice)) { return }
 
-    if ($toolChoice -eq '5') {
+    if ($toolChoice -eq '8') {
         Write-Host "  [*] Restarting ADB server ..." -ForegroundColor Yellow
         adb kill-server 2>$null
         adb start-server
@@ -602,6 +605,102 @@ function Show-DeviceTools {
             adb -s $serial install -r $apkPath
         }
         '4' {
+            Write-Host ""
+            Write-Host "  File Transfer:" -ForegroundColor Gray
+            Write-Host "  [1]  Push  (PC -> Phone /sdcard/Download)" -ForegroundColor Cyan
+            Write-Host "  [2]  Pull  (Phone -> PC)" -ForegroundColor Cyan
+            $fmode = (Read-Host "  Choose mode").Trim()
+            switch ($fmode) {
+                '1' {
+                    $localSrc = (Read-Host "  Local file/folder path (or drag & drop)").Trim().Trim('"').Trim("'")
+                    if ([string]::IsNullOrWhiteSpace($localSrc) -or -not (Test-Path $localSrc)) {
+                        Write-Host "  [-] Local path not found: $localSrc" -ForegroundColor Red
+                        return
+                    }
+                    $remoteDest = (Read-Host "  Phone destination (Enter = /sdcard/Download/)").Trim()
+                    if ([string]::IsNullOrWhiteSpace($remoteDest)) { $remoteDest = "/sdcard/Download/" }
+                    Write-Host "  [*] Pushing to $remoteDest ..." -ForegroundColor Yellow
+                    adb -s $serial push $localSrc $remoteDest
+                }
+                '2' {
+                    $remoteSrc = (Read-Host "  Phone path (e.g. /sdcard/Download/file.pdf)").Trim()
+                    if ([string]::IsNullOrWhiteSpace($remoteSrc)) {
+                        Write-Host "  [-] Phone path cannot be empty." -ForegroundColor Red
+                        return
+                    }
+                    $localDest = (Read-Host "  Local destination (Enter = tool folder)").Trim().Trim('"').Trim("'")
+                    if ([string]::IsNullOrWhiteSpace($localDest)) { $localDest = $ScriptDir }
+                    Write-Host "  [*] Pulling $remoteSrc ..." -ForegroundColor Yellow
+                    adb -s $serial pull $remoteSrc $localDest
+                }
+                default { Write-Host "  [-] Cancelled." -ForegroundColor DarkYellow }
+            }
+        }
+        '5' {
+            Write-Host ""
+            $query = (Read-Host "  Search package name (Enter = list 3rd-party apps)").Trim()
+            $pkgs = @(adb -s $serial shell pm list packages -3 2>$null |
+                ForEach-Object { ($_ -replace '^package:', '').Trim() } |
+                Where-Object { $_ -and ([string]::IsNullOrWhiteSpace($query) -or $_ -like "*$query*") } |
+                Sort-Object)
+
+            if ($pkgs.Count -eq 0) {
+                Write-Host "  [-] No matching 3rd-party packages found." -ForegroundColor DarkYellow
+                return
+            }
+
+            Write-Host ""
+            $maxShow = [Math]::Min($pkgs.Count, 30)
+            for ($i = 0; $i -lt $maxShow; $i++) {
+                Write-Host ("    [{0,2}]  {1}" -f ($i + 1), $pkgs[$i]) -ForegroundColor Cyan
+            }
+            if ($pkgs.Count -gt $maxShow) {
+                Write-Host "    ... showing $maxShow of $($pkgs.Count) (narrow your search)" -ForegroundColor DarkGray
+            }
+
+            Write-Host ""
+            $pick = (Read-Host "  Select package number (Enter = cancel)").Trim()
+            $pickNum = 0
+            if ([string]::IsNullOrWhiteSpace($pick)) { return }
+            if (-not [int]::TryParse($pick, [ref]$pickNum) -or $pickNum -lt 1 -or $pickNum -gt $maxShow) {
+                Write-Host "  [-] Invalid package selection." -ForegroundColor Red
+                return
+            }
+            $pkg = $pkgs[$pickNum - 1]
+
+            Write-Host ""
+            Write-Host "  Selected: $pkg" -ForegroundColor Yellow
+            Write-Host "  [1]  Clear app data  (pm clear)" -ForegroundColor Cyan
+            Write-Host "  [2]  Force stop      (am force-stop)" -ForegroundColor Cyan
+            Write-Host "  [3]  Uninstall app   (adb uninstall)" -ForegroundColor Red
+            $act = (Read-Host "  Choose action").Trim()
+            switch ($act) {
+                '1' { adb -s $serial shell pm clear $pkg }
+                '2' { adb -s $serial shell am force-stop $pkg; Write-Host "  [+] Force-stopped $pkg" -ForegroundColor Green }
+                '3' {
+                    $confirm = (Read-Host "  Confirm uninstall '$pkg'? (y/n)").Trim().ToLower()
+                    if ($confirm -eq 'y') { adb -s $serial uninstall $pkg }
+                    else { Write-Host "  [-] Cancelled." -ForegroundColor DarkYellow }
+                }
+                default { Write-Host "  [-] Cancelled." -ForegroundColor DarkYellow }
+            }
+        }
+        '6' {
+            Write-Host ""
+            $filter = (Read-Host "  Filter keyword/tag (Enter = all, *:E = errors only)").Trim()
+            Write-Host "  [*] Starting Logcat (press Ctrl+C to stop) ..." -ForegroundColor Yellow
+            Write-Host ""
+            if ([string]::IsNullOrWhiteSpace($filter)) {
+                adb -s $serial logcat -v time
+            }
+            elseif ($filter -match '^[A-Za-z0-9_*.-]+:[VDIWEFS]$') {
+                adb -s $serial logcat -v time $filter '*:S'
+            }
+            else {
+                adb -s $serial logcat -v time | Select-String -Pattern $filter -SimpleMatch
+            }
+        }
+        '7' {
             Write-Host ""
             Write-Host "  Reboot mode:" -ForegroundColor Gray
             Write-Host "  [1]  Normal" -ForegroundColor Cyan
