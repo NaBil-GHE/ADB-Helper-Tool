@@ -104,12 +104,23 @@ function Switch-UsbToTcpIp {
 # ------------------------------------------------------------------
 function Connect-ByIp {
     Write-Host ""
-    $ip = Read-Host "  Enter IP address"
-    $port = Read-Host "  Enter port  (press Enter for 5555)"
+    $ip = (Read-Host "  Enter IP address").Trim()
+    if ([string]::IsNullOrWhiteSpace($ip)) {
+        Write-Host "  [-] IP address cannot be empty." -ForegroundColor Red
+        return
+    }
+
+    $port = (Read-Host "  Enter port  (press Enter for 5555)").Trim()
     if ([string]::IsNullOrWhiteSpace($port)) { $port = "5555" }
 
-    Write-Host "  [*] Connecting to ${ip}:${port} ..." -ForegroundColor Yellow
-    adb connect "${ip}:${port}"
+    $portNum = 0
+    if (-not [int]::TryParse($port, [ref]$portNum) -or $portNum -lt 1 -or $portNum -gt 65535) {
+        Write-Host "  [-] Invalid port number: $port" -ForegroundColor Red
+        return
+    }
+
+    Write-Host "  [*] Connecting to ${ip}:${portNum} ..." -ForegroundColor Yellow
+    adb connect "${ip}:${portNum}"
 }
 
 # ------------------------------------------------------------------
@@ -316,30 +327,44 @@ function Mirror-Screen {
         return
     }
 
-    # Get devices and filter out mDNS/TLS service names (keep only IP:port and USB serials)
-    $deviceLines = adb devices | Select-Object -Skip 1 | Where-Object { $_ -match '\S' -and $_ -notmatch 'List of' }
-    $devices = $deviceLines |
-    ForEach-Object { ($_ -split '\s+')[0] } |
-    Where-Object { $_ -notmatch '_adb-tls' -and $_ -notmatch '^\s*$' } |
-    Select-Object -Unique
+    # Get ready devices (state = device) and warn about unauthorized/offline ones
+    $deviceLines = adb devices 2>$null | Select-Object -Skip 1 | Where-Object { $_ -match '\S' -and $_ -notmatch 'List of' }
+    $unauthorized = @($deviceLines | Where-Object { $_ -match '\sunauthorized\s*$' })
+    $offline = @($deviceLines | Where-Object { $_ -match '\soffline\s*$' })
+
+    if ($unauthorized.Count -gt 0) {
+        Write-Host "  [!] Unauthorized device detected — accept the USB Debugging prompt on your phone." -ForegroundColor DarkYellow
+    }
+    if ($offline.Count -gt 0) {
+        Write-Host "  [!] Offline device detected — try reconnecting it." -ForegroundColor DarkYellow
+    }
+
+    $devices = @($deviceLines |
+        Where-Object { $_ -match '^\S+\s+device\s*$' } |
+        ForEach-Object { ($_ -split '\s+')[0] } |
+        Where-Object { $_ -notmatch '_adb-tls' -and $_ -notmatch '^\s*$' } |
+        Select-Object -Unique)
 
     $serial = ""
-    if (@($devices).Count -gt 1) {
+    if ($devices.Count -gt 1) {
         Write-Host "  Multiple devices found:" -ForegroundColor Yellow
-        $devArr = @($devices)
-        for ($i = 0; $i -lt $devArr.Count; $i++) {
-            Write-Host "    [$($i+1)]  $($devArr[$i])" -ForegroundColor Cyan
+        for ($i = 0; $i -lt $devices.Count; $i++) {
+            Write-Host "    [$($i+1)]  $($devices[$i])" -ForegroundColor Cyan
         }
-        $pick = Read-Host "  Choose device number"
-        $idx = [int]$pick - 1
-        if ($idx -ge 0 -and $idx -lt $devArr.Count) { $serial = $devArr[$idx] }
+        $pick = (Read-Host "  Choose device number").Trim()
+        $pickNum = 0
+        if (-not [int]::TryParse($pick, [ref]$pickNum) -or $pickNum -lt 1 -or $pickNum -gt $devices.Count) {
+            Write-Host "  [-] Invalid device selection." -ForegroundColor Red
+            return
+        }
+        $serial = $devices[$pickNum - 1]
     }
-    elseif (@($devices).Count -eq 1) {
-        $serial = @($devices)[0]
+    elseif ($devices.Count -eq 1) {
+        $serial = $devices[0]
         Write-Host "  [+] Device: $serial" -ForegroundColor Cyan
     }
     else {
-        Write-Host "  [-] No device connected. Connect first via USB or Wi-Fi." -ForegroundColor Red
+        Write-Host "  [-] No ready device connected. Connect first via USB or Wi-Fi." -ForegroundColor Red
         return
     }
 
