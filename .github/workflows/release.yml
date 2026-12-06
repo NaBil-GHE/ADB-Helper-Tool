@@ -53,3 +53,8 @@ jobs:
             adb-helper.exe
             adb-helper.ps1
             adb-helper.sh
+            adb-helper-gui.py
+            requirements.txt
+            launch-gui.vbs
+            launch-gui.sh
+            install-linux-app.sh
