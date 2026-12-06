@@ -1,0 +1,12 @@
+# Generated runtime files
+recent-devices.json
+screen_*.mp4
+screenshot_*.png
+
+# OS & editor junk
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.vscode/
+.idea/
