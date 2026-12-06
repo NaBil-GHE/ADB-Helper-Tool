@@ -289,20 +289,7 @@ qr.print_ascii(invert=True)
         Write-Host ""
     }
 
-    if (-not $python) {
-        Write-Host "  [-] Python required for auto-discovery. Aborting." -ForegroundColor Red
-        return
-    }
-
-    # Install zeroconf if needed
-    $chk = & $python.Source -c "import zeroconf" 2>&1
-    if ($LASTEXITCODE -ne 0) {
-        Write-Host "  [*] Installing 'zeroconf' library ..." -ForegroundColor Yellow
-        & $python.Source -m pip install zeroconf --quiet
-    }
-
-    # ---- mDNS auto-discovery: wait for phone to advertise after QR scan ----
-    # Use single-quote here-string so PowerShell does NOT expand $variables inside Python code
+    # ---- mDNS auto-discovery: prefer built-in `adb mdns services`, fallback to Python zeroconf ----
     $discoverScript = @'
 import sys, time, socket
 from zeroconf import Zeroconf, ServiceBrowser
@@ -313,7 +300,7 @@ target_ip = sys.argv[3] if len(sys.argv) > 3 else ""
 result = {}
 
 class Listener:
-    def add_service(self, zc, svc_type, name):
+    def _inspect(self, zc, svc_type, name):
         info = zc.get_service_info(svc_type, name)
         if info and (target_name == '*' or target_name in name):
             addrs = [socket.inet_ntoa(a) for a in info.addresses if len(a) == 4]
@@ -322,8 +309,9 @@ class Listener:
                     result['ip']   = addr
                     result['port'] = info.port
                     return
+    def add_service(self, zc, svc_type, name): self._inspect(zc, svc_type, name)
+    def update_service(self, zc, svc_type, name): self._inspect(zc, svc_type, name)
     def remove_service(self, *a): pass
-    def update_service(self, *a): pass
 
 zc = Zeroconf()
 ServiceBrowser(zc, service_type, Listener())
@@ -337,12 +325,48 @@ if not result:
     print("TIMEOUT")
 '@
 
+    function Find-AdbMdnsService {
+        param([string]$TargetName, [string]$ServiceType, [string]$TargetIp = "")
+        $shortType = $ServiceType -replace '\.local\.$', ''
+        adb start-server 2>$null | Out-Null
+        $null = adb mdns services 2>$null
+        if ($LASTEXITCODE -eq 0) {
+            for ($i = 0; $i -lt 120; $i++) {
+                $lines = adb mdns services 2>$null
+                foreach ($line in $lines) {
+                    $t = $line.Trim()
+                    if ([string]::IsNullOrWhiteSpace($t) -or $t -match '^List of') { continue }
+                    $parts = $t -split '\s+'
+                    if ($parts.Count -lt 3) { continue }
+                    $inst = $parts[0]; $svc = $parts[1]; $ep = $parts[2]
+                    if ($svc -notlike "*$shortType*") { continue }
+                    if ($TargetName -ne '*' -and $inst -notlike "*$TargetName*") { continue }
+                    if ($TargetIp -and -not $ep.StartsWith("${TargetIp}:")) { continue }
+                    return $ep
+                }
+                Start-Sleep -Milliseconds 500
+            }
+            return "TIMEOUT"
+        }
+
+        if (-not $python) { return "TIMEOUT" }
+        $chk = & $python.Source -c "import zeroconf" 2>&1
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "  [*] Installing 'zeroconf' library ..." -ForegroundColor Yellow
+            & $python.Source -m pip install zeroconf --quiet
+        }
+        $env:PYTHONIOENCODING = "utf-8"
+        if ($TargetIp) {
+            return (& $python.Source -X utf8 -c $discoverScript $TargetName $ServiceType $TargetIp | Select-Object -Last 1)
+        }
+        return (& $python.Source -X utf8 -c $discoverScript $TargetName $ServiceType | Select-Object -Last 1)
+    }
+
     Write-Host "  [*] Waiting for phone to broadcast after QR scan ..." -ForegroundColor Yellow
     Write-Host "      (Scan the QR code now if you haven't already)" -ForegroundColor DarkGray
     Write-Host ""
 
-    $env:PYTHONIOENCODING = "utf-8"
-    $pairResult = (& $python.Source -X utf8 -c $discoverScript $svcName "_adb-tls-pairing._tcp.local." | Select-Object -Last 1)
+    $pairResult = Find-AdbMdnsService -TargetName $svcName -ServiceType "_adb-tls-pairing._tcp.local."
     if ($pairResult) { $pairResult = $pairResult.Trim() }
 
     if ($pairResult -eq "TIMEOUT" -or [string]::IsNullOrWhiteSpace($pairResult)) {
@@ -367,7 +391,7 @@ if not result:
         Write-Host "  [+] Paired! Waiting for connection port ..." -ForegroundColor Green
         Start-Sleep -Seconds 1
 
-        $connResult = (& $python.Source -X utf8 -c $discoverScript "*" "_adb-tls-connect._tcp.local." $pairIp | Select-Object -Last 1)
+        $connResult = Find-AdbMdnsService -TargetName "*" -ServiceType "_adb-tls-connect._tcp.local." -TargetIp $pairIp
         if ($connResult) { $connResult = $connResult.Trim() }
 
         if ($connResult -eq "TIMEOUT" -or [string]::IsNullOrWhiteSpace($connResult)) {
