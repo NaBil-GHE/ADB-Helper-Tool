@@ -55,7 +55,10 @@ ADB-Helper-Tool/
 ## Usage
 
 ### Desktop GUI (Windows / Linux / macOS)
-Native desktop app built with **CustomTkinter**:
+**Option A — Standalone Binary (no Python required):**
+Download `adb-helper-gui.exe` (Windows) or `adb-helper-gui-linux` (Linux) from the **GitHub Releases** page and run it directly.
+
+**Option B — From Source (CustomTkinter):**
 ```bash
 pip install -r requirements.txt
 ```
@@ -148,10 +151,10 @@ Run the included build script (automatically installs [ps2exe](https://github.co
 
 ### Automated Builds & Releases (GitHub Actions)
 - **CI** (`.github/workflows/ci.yml`): Runs on every push/PR to `main` — validates `adb-helper.sh` and `adb-helper.ps1`, builds `adb-helper.exe`, and uploads it as a downloadable artifact.
-- **Release** (`.github/workflows/release.yml`): Push a version tag to automatically build `adb-helper.exe` and publish a GitHub Release:
+- **Release** (`.github/workflows/release.yml`): Push a version tag to automatically build `adb-helper.exe` (CLI), `adb-helper-gui.exe` (Windows GUI), and `adb-helper-gui-linux` (Linux GUI) via PyInstaller and publish a GitHub Release:
   ```bash
-  git tag v1.1.0
-  git push origin v1.1.0
+  git tag v2.1.0
+  git push origin v2.1.0
   ```
 
 ---
