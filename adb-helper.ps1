@@ -462,10 +462,11 @@ function Mirror-Screen {
 
     Write-Host ""
     Write-Host "  Launch options:" -ForegroundColor Gray
-    Write-Host "  [1]  Quick launch  (full quality, wireless)" -ForegroundColor Cyan
-    Write-Host "  [2]  Performance   (1280p, 4M bitrate — good for Wi-Fi)" -ForegroundColor Cyan
-    Write-Host "  [3]  Record screen (saves to screen.mp4)" -ForegroundColor Cyan
-    Write-Host "  [4]  Custom        (choose resolution / bitrate / record)" -ForegroundColor Cyan
+    Write-Host "  [1]  Quick launch        (full quality)" -ForegroundColor Cyan
+    Write-Host "  [2]  Performance         (1280p, 4M bitrate, 60fps — good for Wi-Fi)" -ForegroundColor Cyan
+    Write-Host "  [3]  Screen-off & Awake  (turns phone screen off, stays awake)" -ForegroundColor Cyan
+    Write-Host "  [4]  Record screen       (saves to screen_YYYYMMDD_HHmmss.mp4)" -ForegroundColor Cyan
+    Write-Host "  [5]  Custom              (resolution, bitrate, FPS, audio, screen-off, record)" -ForegroundColor Cyan
     Write-Host ""
     $mode = Read-Host "  Choose mode"
 
@@ -474,26 +475,40 @@ function Mirror-Screen {
 
     switch ($mode.Trim()) {
         '1' { }   # no extra args — full quality
-        '2' { $scrcpyArgs += "--max-size"; $scrcpyArgs += "1280"; $scrcpyArgs += "--video-bit-rate"; $scrcpyArgs += "4M" }
-        '3' {
-            $fname = "screen_$(Get-Date -Format 'yyyyMMdd_HHmmss').mp4"
+        '2' { $scrcpyArgs += "--max-size"; $scrcpyArgs += "1280"; $scrcpyArgs += "--video-bit-rate"; $scrcpyArgs += "4M"; $scrcpyArgs += "--max-fps"; $scrcpyArgs += "60" }
+        '3' { $scrcpyArgs += "--turn-screen-off"; $scrcpyArgs += "--stay-awake" }
+        '4' {
+            $fname = Join-Path $ScriptDir "screen_$(Get-Date -Format 'yyyyMMdd_HHmmss').mp4"
             $scrcpyArgs += "--record"; $scrcpyArgs += $fname
             Write-Host "  [+] Recording to: $fname" -ForegroundColor DarkGray
         }
-        '4' {
-            $res = Read-Host "  Max resolution  (e.g. 1280, Enter = full)"
-            $bitrate = Read-Host "  Bitrate         (e.g. 8M,   Enter = default)"
-            $record = Read-Host "  Record to file? (e.g. screen.mp4, Enter = no)"
+        '5' {
+            $res = (Read-Host "  Max resolution   (e.g. 1280, Enter = full)").Trim()
+            $bitrate = (Read-Host "  Bitrate          (e.g. 8M,   Enter = default)").Trim()
+            $fps = (Read-Host "  Max FPS          (e.g. 60,   Enter = default)").Trim()
+            $noAudio = (Read-Host "  Disable audio?   (y/n,       Enter = n)").Trim().ToLower()
+            $scrOff = (Read-Host "  Turn screen off? (y/n,       Enter = n)").Trim().ToLower()
+            $record = (Read-Host "  Record to file?  (e.g. screen.mp4, Enter = no)").Trim()
             if ($res) { $scrcpyArgs += "--max-size"; $scrcpyArgs += $res }
             if ($bitrate) { $scrcpyArgs += "--video-bit-rate"; $scrcpyArgs += $bitrate }
+            if ($fps) { $scrcpyArgs += "--max-fps"; $scrcpyArgs += $fps }
+            if ($noAudio -eq 'y') { $scrcpyArgs += "--no-audio" }
+            if ($scrOff -eq 'y') { $scrcpyArgs += "--turn-screen-off"; $scrcpyArgs += "--stay-awake" }
             if ($record) { $scrcpyArgs += "--record"; $scrcpyArgs += $record }
         }
         default { Write-Host "  [!] Invalid mode, launching with defaults." -ForegroundColor DarkYellow }
     }
 
+    $bg = (Read-Host "  Run scrcpy in background so menu stays usable? (y/n, Enter = y)").Trim().ToLower()
     Write-Host ""
     Write-Host "  [*] Launching scrcpy ..." -ForegroundColor Magenta
-    & $scrcpyBin @scrcpyArgs
+    if ($bg -eq 'n') {
+        & $scrcpyBin @scrcpyArgs
+    }
+    else {
+        Start-Process -FilePath $scrcpyBin -ArgumentList $scrcpyArgs
+        Write-Host "  [+] scrcpy launched in background." -ForegroundColor Green
+    }
 }
 
 # ------------------------------------------------------------------
