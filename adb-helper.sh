@@ -316,10 +316,6 @@ pair_with_qr() {
         echo -e "  ${YELLOW}[*] Installing Python 'qrcode' library ...${NC}"
         "$py" -m pip install qrcode --quiet
     fi
-    if ! "$py" -c "import zeroconf" >/dev/null 2>&1; then
-        echo -e "  ${YELLOW}[*] Installing Python 'zeroconf' library ...${NC}"
-        "$py" -m pip install zeroconf --quiet
-    fi
 
     echo -e "  ${CYAN}Scan this QR code with your phone:${NC}"
     echo ""
@@ -336,6 +332,31 @@ PYEOF
         local target_name="$1"
         local svc_type="$2"
         local target_ip="${3:-}"
+        local short_type="${svc_type%.local.}"
+
+        adb start-server >/dev/null 2>&1
+        if adb mdns services >/dev/null 2>&1; then
+            local i ep
+            for ((i = 0; i < 120; i++)); do
+                ep="$(adb mdns services 2>/dev/null | awk -v tname="$target_name" -v stype="$short_type" -v tip="$target_ip" '
+                    NR > 1 && NF >= 3 {
+                        if (index($2, stype) > 0 && (tname == "*" || index($1, tname) > 0) && (tip == "" || index($3, tip ":") == 1)) {
+                            print $3; exit
+                        }
+                    }')"
+                if [ -n "$ep" ]; then
+                    echo "$ep"
+                    return
+                fi
+                sleep 0.5
+            done
+            echo "TIMEOUT"
+            return
+        fi
+
+        if ! "$py" -c "import zeroconf" >/dev/null 2>&1; then
+            "$py" -m pip install zeroconf --quiet >/dev/null 2>&1
+        fi
         "$py" - "$target_name" "$svc_type" "$target_ip" <<'PYEOF'
 import sys, time, socket
 from zeroconf import Zeroconf, ServiceBrowser
@@ -346,7 +367,7 @@ target_ip = sys.argv[3] if len(sys.argv) > 3 else ""
 result = {}
 
 class Listener:
-    def add_service(self, zc, svc_type, name):
+    def _inspect(self, zc, svc_type, name):
         info = zc.get_service_info(svc_type, name)
         if info and (target_name == '*' or target_name in name):
             addrs = [socket.inet_ntoa(a) for a in info.addresses if len(a) == 4]
@@ -355,8 +376,9 @@ class Listener:
                     result['ip'] = addr
                     result['port'] = info.port
                     return
+    def add_service(self, zc, svc_type, name): self._inspect(zc, svc_type, name)
+    def update_service(self, zc, svc_type, name): self._inspect(zc, svc_type, name)
     def remove_service(self, *a): pass
-    def update_service(self, *a): pass
 
 zc = Zeroconf()
 ServiceBrowser(zc, service_type, Listener())
