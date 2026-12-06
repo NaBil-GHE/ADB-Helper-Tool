@@ -1,4 +1,4 @@
-# =============================================================
+﻿# =============================================================
 #  ADB Helper Tool
 #  Features:
 #    1) USB -> TCP/IP (wireless switch)
@@ -328,31 +328,31 @@ function Mirror-Screen {
     Write-Host ""
     $mode = Read-Host "  Choose mode"
 
-    $args = @()
-    if ($serial) { $args += "-s"; $args += $serial }
+    $scrcpyArgs = @()
+    if ($serial) { $scrcpyArgs += "-s"; $scrcpyArgs += $serial }
 
     switch ($mode.Trim()) {
         '1' { }   # no extra args — full quality
-        '2' { $args += "--max-size"; $args += "1280"; $args += "--video-bit-rate"; $args += "4M" }
+        '2' { $scrcpyArgs += "--max-size"; $scrcpyArgs += "1280"; $scrcpyArgs += "--video-bit-rate"; $scrcpyArgs += "4M" }
         '3' {
             $fname = "screen_$(Get-Date -Format 'yyyyMMdd_HHmmss').mp4"
-            $args += "--record"; $args += $fname
+            $scrcpyArgs += "--record"; $scrcpyArgs += $fname
             Write-Host "  [+] Recording to: $fname" -ForegroundColor DarkGray
         }
         '4' {
             $res = Read-Host "  Max resolution  (e.g. 1280, Enter = full)"
             $bitrate = Read-Host "  Bitrate         (e.g. 8M,   Enter = default)"
             $record = Read-Host "  Record to file? (e.g. screen.mp4, Enter = no)"
-            if ($res) { $args += "--max-size"; $args += $res }
-            if ($bitrate) { $args += "--video-bit-rate"; $args += $bitrate }
-            if ($record) { $args += "--record"; $args += $record }
+            if ($res) { $scrcpyArgs += "--max-size"; $scrcpyArgs += $res }
+            if ($bitrate) { $scrcpyArgs += "--video-bit-rate"; $scrcpyArgs += $bitrate }
+            if ($record) { $scrcpyArgs += "--record"; $scrcpyArgs += $record }
         }
         default { Write-Host "  [!] Invalid mode, launching with defaults." -ForegroundColor DarkYellow }
     }
 
     Write-Host ""
     Write-Host "  [*] Launching scrcpy ..." -ForegroundColor Magenta
-    & $scrcpyBin @args
+    & $scrcpyBin @scrcpyArgs
 }
 
 # ------------------------------------------------------------------
