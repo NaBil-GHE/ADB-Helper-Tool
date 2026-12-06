@@ -2,6 +2,8 @@
 recent-devices.json
 screen_*.mp4
 screenshot_*.png
+__pycache__/
+.venv/
 
 # OS & editor junk
 .DS_Store
