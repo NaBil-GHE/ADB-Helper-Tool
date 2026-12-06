@@ -70,6 +70,7 @@ Features:
 - Live connected devices bay & one-click Recent Connections
 - Native file pickers for APK installation and Push/Pull file transfer
 - Visual `scrcpy` preset switcher, inline screenshot preview, App Manager, and real-time Live Logcat stream
+- Quick Remote: open URLs on phone, type/paste text directly, hardware keys (Back/Home/Recents/Vol/Power), and one-click ADB Shell
 
 ### Windows (CLI)
 Double-click `adb-helper.exe` or run:
