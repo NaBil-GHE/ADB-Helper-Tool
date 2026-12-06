@@ -517,8 +517,11 @@ show_device_tools() {
     echo -e "  ${GRAY}[1]  Device info        (model, Android, battery, IP)${NC}"
     echo -e "  ${GRAY}[2]  Take screenshot    (saves PNG to tool folder)${NC}"
     echo -e "  ${GRAY}[3]  Install APK        (drag & drop or paste path)${NC}"
-    echo -e "  ${GRAY}[4]  Reboot device      (normal / recovery / bootloader)${NC}"
-    echo -e "  ${YELLOW}[5]  Restart ADB server (kill-server + start-server)${NC}"
+    echo -e "  ${GRAY}[4]  File transfer      (push to phone / pull from phone)${NC}"
+    echo -e "  ${GRAY}[5]  App manager        (search, uninstall, clear data)${NC}"
+    echo -e "  ${GRAY}[6]  Live Logcat        (optional filter, Ctrl+C to stop)${NC}"
+    echo -e "  ${GRAY}[7]  Reboot device      (normal / recovery / bootloader)${NC}"
+    echo -e "  ${YELLOW}[8]  Restart ADB server (kill-server + start-server)${NC}"
     echo -e "  ${DARKGRAY}[0]  Back to main menu${NC}"
     echo ""
     local tool_choice
@@ -527,7 +530,7 @@ show_device_tools() {
 
     [ -z "$tool_choice" ] || [ "$tool_choice" = "0" ] && return
 
-    if [ "$tool_choice" = "5" ]; then
+    if [ "$tool_choice" = "8" ]; then
         echo -e "  ${YELLOW}[*] Restarting ADB server ...${NC}"
         adb kill-server 2>/dev/null
         adb start-server
@@ -594,6 +597,117 @@ show_device_tools() {
             adb -s "$serial" install -r "$apk_path"
             ;;
         4)
+            echo ""
+            echo -e "  ${GRAY}File Transfer:${NC}"
+            echo -e "  ${CYAN}[1]  Push  (PC -> Phone /sdcard/Download)${NC}"
+            echo -e "  ${CYAN}[2]  Pull  (Phone -> PC)${NC}"
+            local fmode
+            read -rp "  Choose mode: " fmode
+            case "${fmode// /}" in
+                1)
+                    local local_src remote_dest
+                    read -rp "  Local file/folder path (or drag & drop): " local_src
+                    local_src="${local_src#\"}"; local_src="${local_src%\"}"
+                    local_src="${local_src#\'}"; local_src="${local_src%\'}"
+                    if [ -z "$local_src" ] || [ ! -e "$local_src" ]; then
+                        echo -e "  ${RED}[-] Local path not found: $local_src${NC}"
+                        return
+                    fi
+                    read -rp "  Phone destination (Enter = /sdcard/Download/): " remote_dest
+                    [ -z "$remote_dest" ] && remote_dest="/sdcard/Download/"
+                    echo -e "  ${YELLOW}[*] Pushing to $remote_dest ...${NC}"
+                    adb -s "$serial" push "$local_src" "$remote_dest"
+                    ;;
+                2)
+                    local remote_src local_dest
+                    read -rp "  Phone path (e.g. /sdcard/Download/file.pdf): " remote_src
+                    if [ -z "$remote_src" ]; then
+                        echo -e "  ${RED}[-] Phone path cannot be empty.${NC}"
+                        return
+                    fi
+                    read -rp "  Local destination (Enter = tool folder): " local_dest
+                    local_dest="${local_dest#\"}"; local_dest="${local_dest%\"}"
+                    local_dest="${local_dest#\'}"; local_dest="${local_dest%\'}"
+                    [ -z "$local_dest" ] && local_dest="$SCRIPT_DIR"
+                    echo -e "  ${YELLOW}[*] Pulling $remote_src ...${NC}"
+                    adb -s "$serial" pull "$remote_src" "$local_dest"
+                    ;;
+                *) echo -e "  ${DARKYELLOW}[-] Cancelled.${NC}" ;;
+            esac
+            ;;
+        5)
+            echo ""
+            local query
+            read -rp "  Search package name (Enter = list 3rd-party apps): " query
+            local -a pkgs=()
+            while IFS= read -r p; do
+                [ -n "$p" ] && pkgs+=("$p")
+            done < <(adb -s "$serial" shell pm list packages -3 2>/dev/null | tr -d '\r' | sed 's/^package://' | grep -iF "$query" | sort)
+
+            if [ "${#pkgs[@]}" -eq 0 ]; then
+                echo -e "  ${DARKYELLOW}[-] No matching 3rd-party packages found.${NC}"
+                return
+            fi
+
+            echo ""
+            local max_show="${#pkgs[@]}"
+            [ "$max_show" -gt 30 ] && max_show=30
+            local i
+            for ((i = 0; i < max_show; i++)); do
+                printf "    [%2d]  %s\n" "$((i + 1))" "${pkgs[$i]}"
+            done
+            if [ "${#pkgs[@]}" -gt "$max_show" ]; then
+                echo -e "    ${DARKGRAY}... showing $max_show of ${#pkgs[@]} (narrow your search)${NC}"
+            fi
+
+            echo ""
+            local pick
+            read -rp "  Select package number (Enter = cancel): " pick
+            pick="${pick// /}"
+            [ -z "$pick" ] && return
+            if [[ ! "$pick" =~ ^[0-9]+$ ]] || [ "$pick" -lt 1 ] || [ "$pick" -gt "$max_show" ]; then
+                echo -e "  ${RED}[-] Invalid package selection.${NC}"
+                return
+            fi
+            local pkg="${pkgs[$((pick - 1))]}"
+
+            echo ""
+            echo -e "  ${YELLOW}Selected: $pkg${NC}"
+            echo -e "  ${CYAN}[1]  Clear app data  (pm clear)${NC}"
+            echo -e "  ${CYAN}[2]  Force stop      (am force-stop)${NC}"
+            echo -e "  ${RED}[3]  Uninstall app   (adb uninstall)${NC}"
+            local act
+            read -rp "  Choose action: " act
+            case "${act// /}" in
+                1) adb -s "$serial" shell pm clear "$pkg" ;;
+                2) adb -s "$serial" shell am force-stop "$pkg" && echo -e "  ${GREEN}[+] Force-stopped $pkg${NC}" ;;
+                3)
+                    local confirm
+                    read -rp "  Confirm uninstall '$pkg'? (y/n): " confirm
+                    if [[ "${confirm,,}" == "y" ]]; then
+                        adb -s "$serial" uninstall "$pkg"
+                    else
+                        echo -e "  ${DARKYELLOW}[-] Cancelled.${NC}"
+                    fi
+                    ;;
+                *) echo -e "  ${DARKYELLOW}[-] Cancelled.${NC}" ;;
+            esac
+            ;;
+        6)
+            echo ""
+            local filter
+            read -rp "  Filter keyword/tag (Enter = all, *:E = errors only): " filter
+            echo -e "  ${YELLOW}[*] Starting Logcat (press Ctrl+C to stop) ...${NC}"
+            echo ""
+            if [ -z "$filter" ]; then
+                adb -s "$serial" logcat -v time
+            elif [[ "$filter" =~ ^[A-Za-z0-9_*.-]+:[VDIWEFS]$ ]]; then
+                adb -s "$serial" logcat -v time "$filter" '*:S'
+            else
+                adb -s "$serial" logcat -v time | grep --line-buffered -iF "$filter"
+            fi
+            ;;
+        7)
             echo ""
             echo -e "  ${GRAY}Reboot mode:${NC}"
             echo -e "  ${CYAN}[1]  Normal${NC}"
