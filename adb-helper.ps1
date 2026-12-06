@@ -53,37 +53,48 @@ function Show-Menu {
 # ------------------------------------------------------------------
 function Switch-UsbToTcpIp {
     Write-Host ""
-    Write-Host "  [*] Switching to TCP/IP mode on port 55555 ..." -ForegroundColor Yellow
+    Write-Host "  [*] Detecting USB device IP address ..." -ForegroundColor Yellow
 
-    adb tcpip 55555 | Out-Null
+    # Detect IP before switching to tcpip (adbd restarts on tcpip switch)
+    $ip = $null
+    $wlanOutput = (adb -d shell ip -f inet addr show wlan0 2>$null) -join "`n"
+    if ($wlanOutput) {
+        $match = [regex]::Match($wlanOutput, 'inet\s+(\d+\.\d+\.\d+\.\d+)')
+        if ($match.Success) { $ip = $match.Groups[1].Value }
+    }
+    if (-not $ip) {
+        $routeOutput = (adb -d shell ip route 2>$null) -join "`n"
+        if ($routeOutput) {
+            $match = [regex]::Match($routeOutput, 'src\s+(\d+\.\d+\.\d+\.\d+)')
+            if ($match.Success) { $ip = $match.Groups[1].Value }
+        }
+    }
+
+    Write-Host "  [*] Switching USB device to TCP/IP mode on port 55555 ..." -ForegroundColor Yellow
+    adb -d tcpip 55555 | Out-Null
 
     if ($LASTEXITCODE -ne 0) {
-        Write-Host "  [-] Failed. Make sure a device is connected via USB with USB Debugging ON." -ForegroundColor Red
+        Write-Host "  [-] Failed. Make sure a single device is connected via USB with USB Debugging ON." -ForegroundColor Red
         return
     }
 
     Write-Host "  [+] TCP/IP mode enabled. You can unplug the USB cable now." -ForegroundColor Green
     Start-Sleep -Seconds 2
 
-    # Try to auto-detect the device IP
-    Write-Host "  [*] Detecting device IP address ..." -ForegroundColor Yellow
-    $routeOutput = adb shell ip route 2>$null
-    $ip = $null
-    if ($routeOutput) {
-        $match = [regex]::Match($routeOutput, 'src\s+(\d+\.\d+\.\d+\.\d+)')
-        if ($match.Success) { $ip = $match.Groups[1].Value }
-    }
-
     if ($ip) {
         Write-Host "  [+] Device IP detected: $ip" -ForegroundColor Cyan
-        $ans = Read-Host "  Connect to ${ip}:55555 now? (y/n)"
+        $ans = (Read-Host "  Connect to ${ip}:55555 now? (y/n)").Trim().ToLower()
         if ($ans -eq 'y') {
             adb connect "${ip}:55555"
         }
     }
     else {
         Write-Host "  [!] Could not auto-detect IP. Enter it manually." -ForegroundColor DarkYellow
-        $ip = Read-Host "  Device IP"
+        $ip = (Read-Host "  Device IP").Trim()
+        if ([string]::IsNullOrWhiteSpace($ip)) {
+            Write-Host "  [-] No IP entered. Skipping connect." -ForegroundColor Red
+            return
+        }
         adb connect "${ip}:55555"
     }
 }
