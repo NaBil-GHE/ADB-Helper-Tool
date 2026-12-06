@@ -4,6 +4,9 @@ screen_*.mp4
 screenshot_*.png
 __pycache__/
 .venv/
+build/
+dist/
+*.spec
 
 # OS & editor junk
 .DS_Store

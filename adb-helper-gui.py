@@ -35,7 +35,10 @@ try:
 except ImportError:
     Image = None
 
-SCRIPT_DIR = Path(__file__).resolve().parent
+if getattr(sys, "frozen", False):
+    SCRIPT_DIR = Path(sys.executable).resolve().parent
+else:
+    SCRIPT_DIR = Path(__file__).resolve().parent
 RECENT_FILE = SCRIPT_DIR / "recent-devices.json"
 IS_WINDOWS = platform.system() == "Windows"
 
